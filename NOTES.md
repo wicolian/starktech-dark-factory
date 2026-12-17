@@ -140,8 +140,9 @@ Open: the designer's read of the stage 3 planner (7dd967c) as a new developer, f
 
 1. **Reuse and bounds in `sets.ts` have no unit test.** Seven faults planted there (wrong reuse of an answer, no bound, no
    answer past the bound) all pass the planner's unit tests. The code itself is right: 77,116 questions on plans that grow
-   over three deployments, against every combination, gave no wrong answer, also with a bound of 10 steps. That check finds three
-   kinds of these faults and should become a unit test. The rest need a test that uses up the bound.
+   over three deployments, against every combination, gave no wrong answer, also with a bound of 10 steps. A test
+   file is ready for the first commit of stage 4, with the bounds of `sets.ts` in one object that a test can lower. It catches six of
+   the seven. The seventh, a reused answer that ignores the number of free slots, changes nothing while a plan only grows.
 2. **`sets.ts` does three jobs in 654 lines:** what fits together, the search for the fewest upgrades, the search for any set.
    Its opening comment explains only the second. Three files would read in order.
 3. **State hidden behind the input object.** Answers are kept per `PlannerInput`, and are right only while one plan grows. A
