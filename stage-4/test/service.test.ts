@@ -299,23 +299,54 @@ test('every answered write survives a kill in the middle of concurrent writes', 
     }
     throw new Error('the service did not start');
   };
+  const LANES = 20;
+  const deployments = Array.from({ length: LANES }, (_, lane) => (
+    { deployment_id: `d${lane}`, team_id: 't1', criticality: 3, windows: [0] }
+  ));
   const first = await launch();
-  await first.client.post('/_test/reset', '', SETUP);
-  const answered: [string, Got][] = [];
-  const release = (version: string) => ({ package: 'libz', version, day: 1 });
+  await first.client.post('/_test/reset', '', { ...SETUP, deployments });
+  await first.client.post('/releases', 'feed', { package: 'libz', version: '1.0.0', day: 14 });
+  const packages = [{ package: 'libz', version: '1.0.0' }];
+  const ranges = [range(null, null)];
+  /** One life of an advisory of its own, with scans two weeks late in between. */
+  const life = (lane: number, n: number): [path: string, caller: string, body: object][] => {
+    const id = `A${lane}-${n}`;
+    const scans = `/deployments/d${lane}/scans`;
+    return [
+      ['/releases', 'feed', { package: 'libz', version: `2.${lane}.${n}`, day: 14 }],
+      ['/advisories', 'feed', advisory(id, 75, 14, ranges)],
+      [scans, 'scanner', { day: 1 + (n % 13), packages }],
+      ['/acceptances', 'team-1', { deployment_id: `d${lane}`, advisory_id: id, until: 20, day: 14 }],
+      [`/advisories/${id}/amendments`, 'feed', { day: 14, severity: 95 }],
+      [`/advisories/${id}/exploited`, 'feed', { day: 14, since: 14 }],
+      [scans, 'scanner', { day: 14, packages }],
+      [`/advisories/${id}/withdrawal`, 'feed', { day: 14 }],
+    ];
+  };
+  const answered: { path: string; caller: string; body: object; key: string; answer: Got }[] = [];
   const writer = async (lane: number) => {
-    for (let n = 0; n < 1000; n++) {
-      const version = `${lane}.${n}.0`;
-      answered.push([version, await first.client.post('/releases', 'feed', release(version), version)]);
-      if (answered.length === 400) first.child.kill('SIGKILL');
+    for (let n = 0; n < 200; n++) {
+      for (const [step, [path, caller, body]] of life(lane, n).entries()) {
+        const key = `${lane}-${n}-${step}`;
+        answered.push({ path, caller, body, key, answer: await first.client.post(path, caller, body, key) });
+        if (answered.length === 600) first.child.kill('SIGKILL');
+      }
     }
   };
-  await Promise.allSettled(Array.from({ length: 20 }, (_, lane) => writer(lane)));
-  assert.ok(answered.length >= 400);
+  await Promise.allSettled(Array.from({ length: LANES }, (_, lane) => writer(lane)));
+  assert.ok(answered.length >= 600);
   const second = await launch();
-  for (const [version, answer] of answered) {
-    assert.deepEqual(await second.client.post('/releases', 'feed', release(version), version), answer);
-    refused(await second.client.post('/releases', 'feed', release(version)), 409, 'already_released');
+  const latest = new Map<string, object>();
+  for (const { path, caller, body, key, answer } of answered) {
+    assert.ok(answer.status < 300, `${path} ${JSON.stringify(answer.body)}`);
+    if (answer.body.advisory) latest.set(answer.body.advisory.advisory_id, answer.body);
+    if (path === '/releases') refused(await second.client.post(path, caller, body), 409, 'already_released');
+    assert.deepEqual(await second.client.post(path, caller, body, key), answer);
+  }
+  // Each lane may have had one more write accepted that was never answered; all but its last advisory are settled.
+  for (const [id, body] of latest) {
+    const [lane, n] = id.slice(1).split('-').map(Number);
+    if (latest.has(`A${lane}-${n + 1}`)) assert.deepEqual((await second.client.get(`/advisories/${id}`)).body, body);
   }
 });
 
