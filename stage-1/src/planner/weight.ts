@@ -18,3 +18,10 @@ export function exposureWeight(
     (day > exposure.fixBy ? OVERDUE_FACTOR : 1)
   );
 }
+
+/** Days from opening to fix-by (section 9). */
+export function fixDays(severity: number): number {
+  if (severity >= 90) return 7;
+  if (severity >= 70) return 30;
+  return severity >= 40 ? 90 : 180;
+}

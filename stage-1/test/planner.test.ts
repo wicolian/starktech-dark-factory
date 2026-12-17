@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { baselinePlan } from '../src/planner/baseline.ts';
+import { policyPlan } from '../src/planner/policy.ts';
 import type { PlannerInput } from '../src/planner/types.ts';
 
 function advisory(id: string, covers: boolean[], severity: number): PlannerInput['advisories'][number] {
@@ -51,4 +52,29 @@ test('baseline skips closed windows and exposures no newer release closes', () =
   input.deployments[0].windows = [1];
   input.advisories[0].covers = [true, true, true];
   assert.deepEqual(baselinePlan(input), []);
+});
+
+test('policy closes every exposure of a package with one upgrade when a version allows it', () => {
+  const input = fleet();
+  input.advisories[0].covers = [true, true, false];
+  input.advisories[1].covers = [true, false, false];
+  input.slots = 1;
+  assert.deepEqual(policyPlan(input), [{ deployment: 0, pkg: 0, release: 2 }]);
+});
+
+test('policy fills the slots while an upgrade would close something, even at a net loss', () => {
+  const input = fleet();
+  input.exposures = [{ deployment: 1, advisory: 0, openedDay: 0, fixBy: 90 }];
+  input.advisories[0].covers = [true, false, false];
+  input.advisories[1].covers = [false, true, true];
+  assert.equal(policyPlan(input).length, 2);
+  input.slots = 0;
+  assert.deepEqual(policyPlan(input), []);
+});
+
+test('policy keeps to open windows and newer versions', () => {
+  const input = fleet();
+  input.deployments[0].windows = [1];
+  input.deployments[1].runs[0].release = 2;
+  assert.deepEqual(policyPlan(input), []);
 });
