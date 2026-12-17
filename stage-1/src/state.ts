@@ -209,18 +209,24 @@ export class Fleet {
       status: 200,
       commit: () => {
         const items = [...body.packages].sort((a, b) => compareText(a.package, b.package));
-        deployment.runs = new Map(items.map((item) => [item.package, item.version]));
+        const before = deployment.runs;
+        const runs = new Map(items.map((item) => [item.package, item.version]));
+        deployment.runs = runs;
         deployment.lastScanDay = body.day;
-        const open = new Map(deployment.exposures.map((exposure) => [exposure.advisory, exposure]));
-        const exposures: Exposure[] = [];
-        for (const item of items) {
-          const pkg = this.#packages.get(item.package)!;
-          const position = pkg.positions.get(item.version)!;
-          for (const advisory of pkg.advisories) {
-            if (advisory.covers[position]) exposures.push(open.get(advisory) ?? openExposure(advisory, body.day));
+        const moved = items.filter((item) => before.get(item.package) !== item.version);
+        if (moved.length > 0 || before.size !== runs.size) {
+          const open = new Map(deployment.exposures.map((exposure) => [exposure.advisory, exposure]));
+          // A package that kept its version kept its exposures: publish opens new ones as they come.
+          const exposures = deployment.exposures.filter(({ advisory }) => before.get(advisory.package) === runs.get(advisory.package));
+          for (const item of moved) {
+            const pkg = this.#packages.get(item.package)!;
+            const position = pkg.positions.get(item.version)!;
+            for (const advisory of pkg.advisories) {
+              if (advisory.covers[position]) exposures.push(open.get(advisory) ?? openExposure(advisory, body.day));
+            }
           }
+          deployment.exposures = exposures.sort((a, b) => compareText(a.advisory.id, b.advisory.id));
         }
-        deployment.exposures = exposures.sort((a, b) => compareText(a.advisory.id, b.advisory.id));
         return deploymentView(deployment);
       },
     };
