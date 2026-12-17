@@ -25,7 +25,7 @@ The service keeps its state in a journal in `/data` (set `DATA_DIR` to move it).
 stopping, killing and restarting the container. Removing the container deletes it; add
 `-v exposure-data:/data` to `docker run` to keep it longer than the container.
 
-## Take over from a stage 1 service
+## Take over from a stage 1 or stage 2 service
 
 With the old service on port 8081 and this one on 8080:
 
@@ -33,7 +33,8 @@ With the old service on port 8081 and this one on 8080:
 curl -s http://localhost:8081/_test/export | curl -i --data-binary @- http://localhost:8080/_test/import
 ```
 
-It answers 204. The import replaces everything this service held.
+It answers 204. The import replaces everything this service held. Days before the last one in the old
+service's records cannot be read with `as_of`.
 
 ## Tests
 

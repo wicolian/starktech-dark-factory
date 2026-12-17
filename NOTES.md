@@ -74,6 +74,9 @@ Each line: time, seat, decision, reason, commit.
 
 Stage 3:
 
+- 21:28 builder: each deployment keeps what it was at the end of every day on which it changed (`history.ts`), and reads with and without `as_of` take the same path. Scans that wrote a version the same way share one object; without that, the full data volume took 2.0 GB of the 3 GB container and an import 8.5 of its 10 s, with it 1.3 GB and 6.4 s on a busier machine.
+- 21:28 builder: the history of an imported stage 2 document is followed by the line `["upgraded",2]`, as stage 1's is by `["upgraded"]`. Answers before it keep the form without `requires`, and the day it stands at is the first that `as_of` can read.
+- 21:28 builder: `as_of` takes digits only, as `limit` does: an empty value, a sign or a decimal point is 422.
 - 21:13 lead: `requires` follows the body rules of section 4: null, a wrong type, an unknown or missing field, more than 10 entries, the release's own package or a package named twice are 422.
 - 21:13 lead: a requirement counts for `via` as soon as both packages run, also when its range does not hold: "requires" and "holds" are two definitions in the text.
 - 21:13 lead: rule 3 looks only at requirements of or on an upgraded package. One that is broken already between two packages that stay does not block other upgrades of the deployment.
