@@ -51,7 +51,11 @@ export function slotPrices(jobs: Job[], slots: number[]): Float64Array {
   const prices = new Float64Array(slots.length).fill(Math.max(1, startPrice(jobs, supply)));
   for (let round = 0; round < ROUNDS; round++) {
     const demand = new Float64Array(slots.length);
-    for (const job of jobs) for (const t of place(job, prices, 0).days) demand[t] += job.slots;
+    const lowest = Math.min(...prices);
+    for (const job of jobs) {
+      if (mostSaved(job) <= job.slots * lowest) continue; // it asks for no day at all
+      for (const t of place(job, prices, 0).days) demand[t] += job.slots;
+    }
     const step = FIRST_STEP / (1 + round / STEP_HALVES_AFTER);
     for (let t = 0; t < prices.length; t++) {
       const excess = Math.min(1, demand[t] / Math.max(1, slots[t]) - 1);
@@ -63,7 +67,7 @@ export function slotPrices(jobs: Job[], slots: number[]): Float64Array {
 
 /** What the last of the jobs saves per slot when each is made once and the best come first. */
 function startPrice(jobs: Job[], supply: number): number {
-  const best = jobs.map((job) => ({ slots: job.slots, perSlot: Math.max(...extraSaved(job, 0)) / job.slots }));
+  const best = jobs.map((job) => ({ slots: job.slots, perSlot: mostSaved(job) / job.slots }));
   best.sort((a, b) => b.perSlot - a.perSlot);
   let used = 0;
   for (const { slots, perSlot } of best) {
@@ -96,8 +100,9 @@ function place(job: Job, prices: Float64Array, from: number, taken: number[] = [
     let best = -1;
     let gain = 0;
     for (let t = from; t < SCHEDULE_DAYS; t++) {
-      if (extra[t] - job.slots * prices[t] > gain) {
-        gain = extra[t] - job.slots * prices[t];
+      const above = extra[t] - job.slots * prices[t];
+      if (above > gain) {
+        gain = above;
         best = t;
       }
     }
@@ -109,41 +114,70 @@ function place(job: Job, prices: Float64Array, from: number, taken: number[] = [
   return { days, value };
 }
 
-/** The results of `extraSaved`: every round of prices asks for mostly the same days again. */
-const known = new WeakMap<Job, Map<number, Float64Array>>();
+/** What is worked out once for a job, because every round of prices asks for mostly the same days again. */
+interface Known {
+  /** For each of `sameDays`: the days it is open, and the same days as bits. */
+  open: { days: number[]; bits: number }[];
+  /** The job's `again` by the later day first: `upTo[t][s]` is `again[s][t]`. */
+  upTo: Float64Array[] | null;
+  /** The results of `sumExtra`, by the chosen days. */
+  extra: Map<number, Float64Array>;
+  mostSaved: number;
+}
+
+const known = new WeakMap<Job, Known>();
+
+function knownOf(job: Job): Known {
+  let found = known.get(job);
+  if (!found) {
+    const open = job.sameDays.map((group) => {
+      const days = group.open.flatMap((isOpen, t) => (isOpen ? [t] : []));
+      return { days, bits: days.reduce((bits, t) => bits | (1 << t), 0) };
+    });
+    const { again } = job;
+    const upTo = again && again.map((_, t) => Float64Array.from(again, (row) => row[t]));
+    const first = sumExtra(job, { open, upTo }, 0);
+    known.set(job, (found = { open, upTo, extra: new Map([[0, first]]), mostSaved: Math.max(...first) }));
+  }
+  return found;
+}
+
+/** What the job saves when it is made once, on its best day. */
+function mostSaved(job: Job): number {
+  return knownOf(job).mostSaved;
+}
 
 /** What one more day saves on top of the `chosen` ones, for each coming day. Bit `t` of `chosen` stands for day `t`. */
 function extraSaved(job: Job, chosen: number): Float64Array {
-  let results = known.get(job);
-  if (!results) known.set(job, (results = new Map()));
-  let extra = results.get(chosen);
-  if (!extra) results.set(chosen, (extra = sumExtra(job, chosen)));
-  return extra;
+  const about = knownOf(job);
+  let result = about.extra.get(chosen);
+  if (!result) about.extra.set(chosen, (result = sumExtra(job, about, chosen)));
+  return result;
 }
 
-function sumExtra({ sameDays, again }: Job, chosen: number): Float64Array {
+function sumExtra({ sameDays, again }: Job, { open, upTo }: Pick<Known, 'open' | 'upTo'>, chosen: number): Float64Array {
   const extra = new Float64Array(SCHEDULE_DAYS);
-  for (const { open, criticality, first } of sameDays) {
-    /** What day `t` saves when the job was last done on day `last`; -1 when never. */
-    const saved = (last: number, t: number) => (last < 0 ? first[t] : again ? criticality * again[last][t] : 0);
-    /** The chosen day before `t` on which these deployments are open, and the next one; -1 for none. */
+  for (let g = 0; g < sameDays.length; g++) {
+    const { criticality, first } = sameDays[g];
+    const { days, bits } = open[g];
+    /** The chosen days still to come on which these deployments are open, and the last one before; -1 for none. */
+    let coming = again ? chosen & bits : 0;
     let before = -1;
-    let after = nextChosen(open, chosen, 0);
-    for (let t = 0; t < SCHEDULE_DAYS; t++) {
-      if (!open[t]) continue;
-      if (t === after) {
-        before = t;
-        after = nextChosen(open, chosen, t + 1);
-        continue;
-      }
-      extra[t] += saved(before, t);
-      if (after >= 0) extra[t] += saved(t, after) - saved(before, after);
+    for (let i = 0; i < days.length; i++) {
+      const after = coming === 0 ? -1 : 31 - Math.clz32(coming & -coming);
+      const since = before < 0 ? null : again![before];
+      // The open days before the next chosen one: what they save since the last time...
+      const start = i;
+      if (since) for (; i < days.length && days[i] !== after; i++) extra[days[i]] += criticality * since[days[i]];
+      else for (; i < days.length && days[i] !== after; i++) extra[days[i]] += first[days[i]];
+      if (after < 0) break;
+      // ...and what they change for the next chosen one.
+      const next = upTo![after];
+      const alone = since ? criticality * since[after] : first[after];
+      for (let k = start; k < i; k++) extra[days[k]] += criticality * next[days[k]] - alone;
+      before = after;
+      coming &= coming - 1;
     }
   }
   return extra;
-}
-
-function nextChosen(open: boolean[], chosen: number, from: number): number {
-  for (let t = from; t < SCHEDULE_DAYS; t++) if (open[t] && chosen & (1 << t)) return t;
-  return -1;
 }
