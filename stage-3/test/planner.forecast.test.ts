@@ -180,3 +180,28 @@ test('deployments open on the same days add up, others stay apart', () => {
   assertClose(together.first[0] / 7, alone.first[0] / 5);
   assert.deepEqual(alone.open.slice(0, 8), [true, false, false, false, false, false, false, true]);
 });
+
+test('packages that are tied together tightly do not hold up the planner', () => {
+  // Without a bound on the search this takes several seconds.
+  const count = 30;
+  const releases = 21;
+  const input: PlannerInput = {
+    ...fleet([1], true),
+    packages: Array.from({ length: count }, (_, p) => ({
+      ecosystem: 'wren', name: `p${p}`, sharesSlot: true,
+      releases: Array.from({ length: releases }, (_, r) => {
+        const from = 1 + ((p * 5 + r * 7) % (releases - 6));
+        const requires = r === 0 ? [] : [{ pkg: (p + 1 + ((p + r * 11) % (count - 1))) % count, from, until: from + 6, capped: true }];
+        return { version: `1.${r}.0`, day: 0, yanked: false, requires };
+      }),
+    })),
+  };
+  input.deployments[0].runs = input.packages.map((_, pkg) => ({ pkg, release: 0 }));
+  input.advisories = input.packages.map((_, pkg) => ({
+    ...advisory(`A${pkg}`), pkg, covers: Array.from({ length: releases }, (_, r) => r === 0),
+  }));
+  input.exposures = input.advisories.map((_, advisory) => ({ deployment: 0, advisory, openedDay: 0, fixBy: 30 }));
+  const start = performance.now();
+  candidatesOf(input);
+  assert.ok(performance.now() - start < 1500, `${performance.now() - start} ms`);
+});

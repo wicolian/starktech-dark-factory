@@ -17,6 +17,10 @@ const TARGETS = 6;
 const LARGEST_SET = 5;
 /** Sets looked at for one release, the smallest first. They bound the work of a plan; 150 did not score better. */
 const SETS_TRIED = 20;
+/** The search for all candidates of a plan, in the unit of `Query.steps`. Fleets tied together tightly could take far more. */
+const STEPS = 4_000_000;
+/** What one release may take of it, even when its equal part is less: most releases need next to nothing. */
+const LEAST_SHARE = 20_000;
 
 /**
  * For each package exposed on a deployment, the set of upgrades that saves the most and leaves
@@ -25,8 +29,11 @@ const SETS_TRIED = 20;
  */
 export function listCandidates(input: PlannerInput, runners: Runner[], record: FeedRecord): Candidate[] {
   const found = new Map<string, { releases: Moves; shared: boolean; joining: Set<Runner> }>();
-  for (const [runner, pkg] of exposedPackages(input, runners)) {
-    const releases = bestSet(input, runner, pkg);
+  const exposed = exposedPackages(input, runners);
+  const steps = { left: STEPS };
+  for (const [index, [runner, pkg]] of exposed.entries()) {
+    const share = Math.max(LEAST_SHARE, Math.floor(steps.left / (exposed.length - index) / TARGETS));
+    const releases = bestSet(input, runner, pkg, steps, share);
     if (!releases) continue;
     const shared = input.packages[pkg].sharesSlot;
     const key = [...releases].map(([pkg, release]) => `${pkg}/${release}`).join(' ') + (shared ? '' : ` ${runner.deployment}`);
@@ -66,7 +73,7 @@ function exposedPackages(input: PlannerInput, runners: Runner[]): [Runner, numbe
  * by what they save per slot; shared slots are likely to serve other deployments too, so there the
  * whole counts. In order of package.
  */
-function bestSet(input: PlannerInput, runner: Runner, pkg: number): Moves | null {
+function bestSet(input: PlannerInput, runner: Runner, pkg: number, steps: { left: number }, share: number): Moves | null {
   const { sharesSlot, releases } = input.packages[pkg];
   const current = runner.runs.get(pkg)!;
   const targets = releases
@@ -76,8 +83,10 @@ function bestSet(input: PlannerInput, runner: Runner, pkg: number): Moves | null
   let best: Moves | null = null;
   let most = 0;
   for (const target of targets) {
+    const own = { left: Math.min(share, steps.left) };
+    steps.left -= own.left;
     let tried = 0;
-    for (const set of joiningSets({ ...ALONE, input, deployment: runner.deployment, pkg, targets: [target] })) {
+    for (const set of joiningSets({ ...ALONE, input, deployment: runner.deployment, pkg, targets: [target], steps: own })) {
       const value = savedBy(set, runner) / (sharesSlot ? 1 : set.size);
       if (value > most) {
         most = value;
@@ -85,6 +94,7 @@ function bestSet(input: PlannerInput, runner: Runner, pkg: number): Moves | null
       }
       if (++tried === SETS_TRIED) break;
     }
+    steps.left += Math.max(0, own.left);
   }
   return best && new Map([...best].sort(([a], [b]) => a - b));
 }

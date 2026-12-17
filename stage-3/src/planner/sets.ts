@@ -25,6 +25,11 @@ export interface Query {
   /** How many more slots the set may take, and whether an upgrade takes one that is not in the plan yet. */
   free: number;
   newSlot(pkg: number, release: number): boolean;
+  /**
+   * The work the search may still do: every state it looks at counts the releases of the packages that run.
+   * It counts down, and at zero the search ends early. No limit without it.
+   */
+  steps?: { left: number };
 }
 
 /** Whether every requirement of and on the moved packages holds after the moves. */
@@ -109,6 +114,8 @@ interface Running {
 
 interface Fleet {
   packages: Running[];
+  /** How many releases they have together. */
+  releases: number;
   indexOf: Map<number, number>;
   /** Every newer release that is not yanked and requires only packages that run, and staying. */
   possible: Int32Array;
@@ -153,7 +160,7 @@ function buildFleet(input: PlannerInput, deployment: number, fits: Map<number, F
       if (!yanked && requires.every((r) => indexOf.has(r.pkg))) add(possible, offset, release);
     }
   }
-  return { packages, indexOf, possible, last: null };
+  return { packages, releases: packages.reduce((sum, { releases }) => sum + releases, 0), indexOf, possible, last: null };
 }
 
 /** What is left once the planned moves are certain, or null when those break a requirement already. */
@@ -191,7 +198,7 @@ function movesLeft({ current, releases, offset }: Running, possible: Int32Array)
   return left;
 }
 
-function* search({ input, deployment, planned, pkg, targets, free, newSlot }: Query, onlyFirst: boolean): Iterable<Moves> {
+function* search({ input, deployment, planned, pkg, targets, free, newSlot, steps }: Query, onlyFirst: boolean): Iterable<Moves> {
   const fleet = fleetOf(input, deployment);
   const start = afterPlanned(fleet, planned);
   const wanted = fleet.indexOf.get(pkg);
@@ -220,6 +227,10 @@ function* search({ input, deployment, planned, pkg, targets, free, newSlot }: Qu
     let next = Infinity;
     const stack = [...starts];
     for (let node = stack.pop(); node; node = stack.pop()) {
+      if (steps) {
+        if (steps.left <= 0) return;
+        steps.left -= fleet.releases;
+      }
       const needed = settle(fleet, node, free, costOf);
       if (needed === null) continue;
       const { upgrades, undecided } = needed;
