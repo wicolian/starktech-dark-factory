@@ -124,20 +124,34 @@ const advisories = range(ADVISORIES).map((a) => ({
   id: `A${a}`, p: a % PACKAGES, fixed: 5 + random(RELEASES - 5),
   day: a < ADVISORIES / 3 ? 0 : random(days), exploited: random(5) === 0 ? random(days) : -1,
 }));
+/** A quarter of the advisories are amended once, and some of the others withdrawn, on a later day. */
+const amended = new Map<string, number>();
+const withdrawn = new Map<string, number>();
+for (const { id, day, exploited } of advisories) {
+  const kind = random(20);
+  const later = day + 1 + random(days - day);
+  if (later < days && kind < 5) amended.set(id, later);
+  else if (later < days && kind < 6 && exploited < 0) withdrawn.set(id, later);
+}
 /** runs[d] maps each package the deployment runs to its release; old ones, so that much is open. */
 const runs = range(DEPLOYMENTS).map(() =>
   new Map(shuffled([...new Set(range(PACKAGES).map(blockOf))])
     .flatMap((block) => range(PACKAGES).filter((p) => blockOf(p) === block)).slice(0, RUNS).map((p) => [p, random(10)])));
 
-function scan(d: number, day: number): Job {
+/** Every tenth scan arrives late: it carries a day up to 14 before the present one. */
+function scan(d: number, today: number): Job {
+  const day = today > 0 && random(10) === 0 ? today - 1 - random(Math.min(today, 14)) : today;
   const packages = [...runs[d]].map(([p, r]) => ({ ...packageId(p), version: WRITTEN[p % 4](r)[random(2)] }));
   return () => post('/deployments/{id}/scans', `/deployments/${deploymentId(d)}/scans`, 'scanner', 200, { day, packages });
 }
 
 function read(day: number): Job {
   const d = random(DEPLOYMENTS);
-  const kind = random(13);
+  const kind = random(15);
   const past = random(day || 1);
+  const known = `as_of=${past}&known=${past + random(day - past || 1)}`;
+  if (kind === 13) return () => get('/exposures known', `/exposures?limit=500&after=${deploymentId(d)}/A0&${known}`);
+  if (kind === 14) return () => get('/summary known', `/summary?${known}`);
   if (kind === 10) return () => get('/exposures as_of', `/exposures?limit=500&after=${deploymentId(d)}/A0&as_of=${past}`);
   if (kind === 11) return () => get('/deployments/{id} as_of', `/deployments/${deploymentId(d)}?as_of=${past}`);
   if (kind === 12) return () => get('/summary as_of', `/summary?as_of=${past}`);
@@ -146,8 +160,8 @@ function read(day: number): Job {
   if (kind < 5) return () => get('/exposures', `/exposures?ecosystem=${ECOSYSTEMS[d % 4]}&limit=${d % 2 ? 50 : 500}`);
   if (kind < 7) return () => get('/deployments/{id}', `/deployments/${deploymentId(d)}`);
   if (kind < 9) return () => get('/summary', '/summary');
-  const known = advisories.filter((a) => a.day < day || a.day === 0);
-  const { id } = known[random(known.length)];
+  const published = advisories.filter((a) => a.day < day || a.day === 0);
+  const { id } = published[random(published.length)];
   return () => get('/advisories/{id}', `/advisories/${id}`);
 }
 
@@ -175,7 +189,14 @@ async function oneDay(day: number): Promise<void> {
   let plan = '';
   agent.destroy(); // every client connects again, at the same moment as the one that asks for the plan
   await runAll(shuffled([
-    ...flagged.map((a) => () => post('/advisories/{id}/exploited', `/advisories/${a.id}/exploited`, 'feed', 200, { day })),
+    ...flagged.map((a) => () => post('/advisories/{id}/exploited', `/advisories/${a.id}/exploited`, 'feed', 200,
+      a.id.endsWith('1') ? { day, since: a.day + random(day - a.day + 1) } : { day })),
+    ...advisories.filter((a) => amended.get(a.id) === day).map((a) => () =>
+      post('/advisories/{id}/amendments', `/advisories/${a.id}/amendments`, 'feed', 200, {
+        day, severity: random(101), ranges: [{ introduced: null, fixed: version(a.p, 5 + random(RELEASES / 2 - 5)) }],
+      })),
+    ...advisories.filter((a) => withdrawn.get(a.id) === day).map((a) => () =>
+      post('/advisories/{id}/withdrawal', `/advisories/${a.id}/withdrawal`, 'feed', 200, { day })),
     () => post('/deployments/{id}/changes', `/deployments/${deploymentId(d)}/changes`, 'ops', 200,
       { day, criticality: 1 + random(5), windows: shuffled(range(7)).slice(0, 1 + random(7)) }),
     () => post('/freezes', '/freezes', `team-${frozen % TEAMS}`, 201,
@@ -185,6 +206,13 @@ async function oneDay(day: number): Promise<void> {
     ...reads(Number(options.reads), day),
   ]));
   if (failures.length > 0) return;
+
+  for (let i = 0; i < 3; i++) {
+    const { exposures } = JSON.parse(await get('/exposures', `/exposures?limit=1&after=${deploymentId(random(DEPLOYMENTS))}/A0`));
+    for (const { deployment_id, advisory_id } of exposures) {
+      await post('/acceptances', '/acceptances', 'ops', 201, { deployment_id, advisory_id, until: day + random(60), day });
+    }
+  }
 
   const changed = new Set<number>();
   for (const upgrade of JSON.parse(plan).plan.upgrades) {
@@ -202,6 +230,9 @@ async function oneDay(day: number): Promise<void> {
 /** Everything ops can read in bulk, for comparing the state before and after an import. */
 async function allReads(): Promise<string[]> {
   const answers = [await get('/summary', '/summary')];
+  for (const [asOf, known] of [[10, 12], [40, 41], [90, 95], [100, 150]].filter(([, known]) => known < days)) {
+    answers.push(await get('/summary known', `/summary?as_of=${asOf}&known=${known}`));
+  }
   let after = '';
   for (;;) {
     const page = await get('/exposures', `/exposures?limit=500${after}`);
