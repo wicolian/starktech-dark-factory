@@ -1,0 +1,5 @@
+#!/bin/zsh
+# Start a Codex seat from a clean config home (codex-config.toml as config.toml, auth.json only).
+export CODEX_HOME=${SEAT_ENV:-$HOME/df/seat-env}/codex
+export PATH="$HOME/.local/bin:$PATH"
+exec codex "$@"

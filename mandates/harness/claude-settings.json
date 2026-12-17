@@ -1,0 +1,29 @@
+{
+ "autoMemoryEnabled": false,
+ "autoUpdates": false,
+ "skipDangerousModePermissionPrompt": true,
+ "hooks": {
+  "PreToolUse": [
+   {
+    "matcher": "Bash",
+    "hooks": [
+     {
+      "type": "command",
+      "command": "python3 \"$CLAUDE_CONFIG_DIR/no_prompt_bash.py\"",
+      "timeout": 10
+     }
+    ]
+   },
+   {
+    "matcher": "mcp__jam__AskUserQuestion",
+    "hooks": [
+     {
+      "type": "command",
+      "command": "echo '{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"No seat asks a person: no one will answer. Decide from the requirements, write the assumption in NOTES.md and continue, or ask another seat in a room message.\"}}'",
+      "timeout": 5
+     }
+    ]
+   }
+  ]
+ }
+}

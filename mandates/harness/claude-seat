@@ -1,0 +1,7 @@
+#!/bin/zsh
+# Start a Claude Code seat from a clean config home: no global CLAUDE.md, skills, plugins or memory.
+# SEAT_ENV is the folder that holds this harness's claude/ and codex/ homes.
+export CLAUDE_CONFIG_DIR=${SEAT_ENV:-$HOME/df/seat-env}/claude
+export DISABLE_AUTOUPDATER=1
+export PATH="$HOME/.local/bin:$PATH"
+exec claude --disable-slash-commands "$@"

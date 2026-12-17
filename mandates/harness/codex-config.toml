@@ -1,0 +1,18 @@
+approval_policy = "never"
+sandbox_mode = "danger-full-access"
+model = "gpt-6.3-astra"
+model_reasoning_effort = "high"
+
+[features]
+memories = false
+plugins = false
+remote_plugin = false
+apps = false
+tool_suggest = false
+image_generation = false
+pets = false
+computer_use = false
+browser_use = false
+
+[skills]
+include_instructions = false

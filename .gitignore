@@ -1,0 +1,15 @@
+__pycache__/
+*.pyc
+.venv/
+node_modules/
+.DS_Store
+*.log
+*.sqlite
+*.sqlite3
+*.db
+data/
+.pytest_cache/
+.scratch/
+home/
+auth.json
+.claude.json
