@@ -189,7 +189,7 @@ ACCEPT 632686f by judge at 20:30, tree a19e0bc00e74849200007bb85ae427d80faa3588,
 
 ## Stage 2 verdict
 
-ACCEPT 9c4291c by judge at 21:12, `stage-2/` tree 28f7812ee887bd840e72736374fa0ea276f22118. No RETURN.
+ACCEPT 9c4291c by judge at 21:11, `stage-2/` tree 28f7812ee887bd840e72736374fa0ea276f22118. No RETURN.
 
 - Score on unseen seeds 7101 to 7108: mean 62.2, worst 53.7 (7104), mean loss 19.3 M against 52.0 M for the starting policy. Safe version 0bad61f on the same seeds: 62.4. These seeds are now used up.
 - One CPU, full volume: p99 28 ms over 16,801 requests, `/plans` p99 101 ms and slowest 108 ms, a 185 MB document imported in 5.5 s, 1.42 of 3 GiB of memory afterwards.
