@@ -53,7 +53,7 @@ FAULTS = [
     ("rule 3: a required package that does not run holds", "planner/sets.ts", "if (!yanked && requires.every((r) => indexOf.has(r.pkg)))", "if (!yanked)", "rule_3_cases,plan_fleets3"),
     # Not planted, because no answer can tell them apart. One walk only: upgrades that make room for another set would have been one set with it before.
     # Dropping releases whatever their slots cost: the one that stays goes with more, and costs at most the slot that is still free.
-    ("rule 4: only single upgrades fill up", "planner/policy.ts", "      if (!set) continue;", "      if (!set || set.size > 1) continue;", "example,plan_fleets3"),
+    ("rule 4: only single upgrades fill up", "planner/policy.ts", "      if (set) {", "      if (set && set.size === 1) {", "example,plan_fleets3"),
     ("a free upgrade breaks a requirement", "planner/policy.ts", "if (plan.allows(deployment, upgrade)) plan.add(deployment, upgrade);", "plan.add(deployment, upgrade);", "plan_fleets3"),
     ("a part of a set goes alone", "planner/policy.ts", "if (part.size > 0 && plan.allows(deployment, part))", "if (part.size > 0)", "plan_fleets3"),
     ("any set: ignores the slots", "planner/sets.ts", "if (answer && slotsFor(answer, solver.costOf) > free) {", "if (false as boolean) {", "tight_few_slots,longer_on_taken"),
@@ -62,7 +62,7 @@ FAULTS = [
     ("any set: the answer of another plan of the deployment", "planner/sets.ts", "`${textOf(planned)}|${pkg}|${targets.join(' ')}`", "`${pkg}|${targets.join(' ')}`", "tight_few_slots,tight_sets"),
     ("any set: deployments share by their packages only", "planner/sets.ts", "runs.map(({ pkg, release }) => `${pkg}/${release}`).join(' ');\n    fleet", "runs.map(({ pkg }) => `${pkg}`).join(' ');\n    fleet", "plan_fleets3,tight_few_slots"),
     ("any set: parts that bear on each other solved apart", "planner/sets.ts", "if (left & ~fits[release * b.words + w]) return false;", "if (!(left & fits[release * b.words + w])) return false;", "tight_few_slots,tight_sets,no_set"),
-    ("no bound on the search for the fewest", "planner/sets.ts", "const FEWEST_STEPS = 30_000;", "const FEWEST_STEPS = 3_000_000_000;\n(globalThis as any).NONE = 0;", "tight_sets"),
+    ("no bound on the search for the fewest", "planner/sets.ts", ["const FEWEST_STEPS = 30_000;", "fewest: 300_000"], ["const FEWEST_STEPS = 3_000_000_000;", "fewest: 3_000_000_000"], "tight_sets"),
     ("as_of: the start of the day", "history.ts", "this.#days[i] > day", "this.#days[i] >= day", "past,past_live"),
     ("as_of: a second change on one day is lost", "history.ts", "this.#values[this.#values.length - 1] = value;\n", "", "past,past_live"),
     ("as_of: exploited as of now", "state.ts", "return exploitedDay !== null && exploitedDay <= day;", "return exploitedDay !== null;", "past,past_live"),
