@@ -334,6 +334,24 @@ ACCEPT 9c4291c by judge at 21:11, `stage-2/` tree 28f7812ee887bd840e72736374fa0e
 - One CPU, full volume: p99 28 ms over 16,801 requests, `/plans` p99 101 ms and slowest 108 ms, a 185 MB document imported in 5.5 s, 1.42 of 3 GiB of memory afterwards.
 - 45 probes in a container with hard kills, 7 browser probes, 59 of 59 planted faults caught.
 
+## Stage 3 verdict
+
+ACCEPT 041e436 by judge at 22:59, `stage-3/` tree 0a2c35ac7a371324d771f7fc6df0f99a5c51a92d. No formal RETURN. Judge found one defect before the candidate was named: `POST /plans` took 3.6 to over 10 s on 5 deployments with 30 tightly linked packages. Fixed in 55531fa.
+
+| Profile, unseen seeds 7201 to 7208, live | Starting policy, mean loss | 041e436, mean loss | Score, mean | Worst |
+|---|---|---|---|---|
+| standard | 227.1 M | 67.4 M | 70.9 | 61.7 (7201) |
+| shared | 317.9 M | 68.6 M | 79.3 | 67.1 (7202) |
+| staggered | 314.1 M | 62.5 M | 80.7 | 69.8 (7205) |
+
+- All 24 quarters beat the starting policy. These seeds are now used up. The safe version 6912acc was not played on them; on 9401 to 9408 it is 0.3 to 0.5 below 041e436 (optimizer, offline).
+- Nine held-out quarters (9401 to 9403 in each profile) played live give optimizer's offline losses to the last digit.
+- One CPU, 180 days: hard fleet `/plans` p99 196 ms, slowest 209 ms, 254 ms under mixed load; stage 2 fleet p99 180 ms, slowest 204 ms. That is the second run of the stage 2 fleet: the first, beside planted faults and probe runs, gave 221 and 243 ms, and 324 ms under mixed load.
+- 70 probes in a container, 9 of them with hard kills, 8 browser probes, check tool for stages 1 to 3, gate, build without cache and network, designer's 12 steps at two widths.
+- The gate's first run failed only at the dashboard, because judge had no service running for it. The second passed.
+- 21 planted faults in the planner, all caught. Four were missed at first and led to the probes `spent_search` and `spent_search_twins`. The other 82 faults of the list were planted on earlier commits of this stage, not again on 041e436.
+- Known and accepted by lead: on made-up fleets whose 300 deployments all run different releases, the bound on the search can be reached, and a slot may then stay unused (slowest plan 0.8 s).
+
 ## Clean-up at the start of stage 2 (builder)
 
 Same behaviour as the frozen stage 1: after sample quarter 501 both export the same bytes.
