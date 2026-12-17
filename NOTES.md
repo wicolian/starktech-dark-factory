@@ -74,6 +74,9 @@ Each line: time, seat, decision, reason, commit.
 
 Stage 3:
 
+- 21:57 lead: an upgrade that closes nothing may also take a slot of its own when it makes a later fix cheaper. This replaces the last sentence of the 21:13 decision. Rules 1 to 4 allow it, and the planner of 8baf9b6 scores better with it.
+- 21:48 lead: a plan has a bound on its search steps, so that no fleet can hold the service past the 1 s limit. When it is reached, a plan may leave a slot unused although a set exists. The judge's hard shapes must be solved without reaching it.
+- 21:37 lead: speed bars on one CPU: `/plans` p99 under 200 ms on ordinary full-volume fleets, no plan over 400 ms on the judge's hard fleet, where every release requires ten others.
 - 21:51 builder: the service answers one request per turn of the event loop, in order of arrival (`oneEachTurn` in `http.ts`). Node takes in one new connection per turn, so after a long plan 49 new clients waited up to 0.4 s longer than clients already connected. On the hard fleet at one CPU the slowest mixed answer went from 730 to 266 ms; the price is about 14% fewer answers per second with 50 clients (one run each).
 - 21:28 builder: each deployment keeps what it was at the end of every day on which it changed (`history.ts`), and reads with and without `as_of` take the same path. Scans that wrote a version the same way share one object; without that, the full data volume took 2.0 GB of the 3 GB container and an import 8.5 of its 10 s, with it 1.3 GB and 6.4 s on a busier machine.
 - 21:28 builder: the history of an imported stage 2 document is followed by the line `["upgraded",2]`, as stage 1's is by `["upgraded"]`. Answers before it keep the form without `requires`, and the day it stands at is the first that `as_of` can read.
