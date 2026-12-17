@@ -99,10 +99,11 @@ const JSON_HEADERS = { 'Content-Type': 'application/json' };
 const KEEP_ALIVE_MS = 10 * 60 * 1000;
 
 export function createHttpServer(service: Service): Server {
+  const inTurn = oneEachTurn();
   const server = createServer({ keepAliveTimeout: KEEP_ALIVE_MS }, (incoming, outgoing) => {
     const chunks: Buffer[] = [];
     incoming.on('data', (chunk: Buffer) => chunks.push(chunk));
-    incoming.on('end', () => {
+    incoming.on('end', () => inTurn(() => {
       const { status, body, headers = JSON_HEADERS } = respond(service, incoming, Buffer.concat(chunks));
       if (body === null) {
         outgoing.writeHead(status).end();
@@ -111,9 +112,24 @@ export function createHttpServer(service: Service): Server {
       outgoing
         .writeHead(status, { ...headers, 'Content-Length': Buffer.byteLength(body) })
         .end(body);
-    });
+    }));
   });
   return server;
+}
+
+/**
+ * Runs one task per turn of the event loop, in order of arrival. Node takes in one new connection per turn,
+ * so a client that has just connected waits for one answer to somebody else, not for one to everybody.
+ */
+function oneEachTurn(): (task: () => void) => void {
+  const waiting: (() => void)[] = [];
+  const next = () => {
+    waiting.shift()?.();
+    if (waiting.length > 0) setImmediate(next);
+  };
+  return (task) => {
+    if (waiting.push(task) === 1) setImmediate(next);
+  };
 }
 
 function respond(service: Service, incoming: IncomingMessage, body: Buffer): Reply {

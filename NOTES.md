@@ -74,6 +74,7 @@ Each line: time, seat, decision, reason, commit.
 
 Stage 3:
 
+- 21:51 builder: the service answers one request per turn of the event loop, in order of arrival (`oneEachTurn` in `http.ts`). Node takes in one new connection per turn, so after a long plan 49 new clients waited up to 0.4 s longer than clients already connected. On the hard fleet at one CPU the slowest mixed answer went from 730 to 266 ms; the price is about 14% fewer answers per second with 50 clients (one run each).
 - 21:28 builder: each deployment keeps what it was at the end of every day on which it changed (`history.ts`), and reads with and without `as_of` take the same path. Scans that wrote a version the same way share one object; without that, the full data volume took 2.0 GB of the 3 GB container and an import 8.5 of its 10 s, with it 1.3 GB and 6.4 s on a busier machine.
 - 21:28 builder: the history of an imported stage 2 document is followed by the line `["upgraded",2]`, as stage 1's is by `["upgraded"]`. Answers before it keep the form without `requires`, and the day it stands at is the first that `as_of` can read.
 - 21:28 builder: `as_of` takes digits only, as `limit` does: an empty value, a sign or a decimal point is 422.
