@@ -498,7 +498,7 @@ ACCEPT dfd412c by judge at 00:46, `stage-4/` tree 9c8aca8cd14be4152d809a1eef2710
 | staggered | 317.6 M | 75.0 M | 76.6 | 73.3 (7305) |
 | interrupted | 355.0 M | 102.4 M | 71.4 | 64.7 (7307) |
 
-- All 32 quarters beat the starting policy. These seeds are now used up. 3f9cf90 was not played on them; on optimizer's 192 pairs it is 0.05 points better on average and 0.30 in `standard`.
+- All 32 quarters beat the starting policy. These seeds are now used up. The version before the last planner fix, 3f9cf90, was not played on them. On optimizer's 192 pairs, replayed after the verdict, dfd412c scores 0.06 points lower than 3f9cf90 on average, and 0.31 lower in `standard`; the lead accepted that for a planner that learns correctly.
 - Quarter 9501, played live in four profiles: seven of eight losses equal optimizer's to the last digit. `shared` is 71,605,878 live in three plays, 71,887,502 in the offline model, which numbered the teams in another order; a rounding then settled a tie differently.
 - One CPU, 180 days: ordinary fleet `/plans` p99 182 ms, slowest 195 ms; hard fleet 190 and 193 ms. With 50 clients the slowest answer took 476 ms. Import 4.2 s, memory peak 1.40 GiB with it.
 - 99 probes in a container, hard kills included, 9 browser probes, gate, check tool for stages 1 to 4, build without cache and network, 180 unit tests, designer's 13 steps at two widths, rules 3 and 4 judged exactly on 14 full-volume plans.
