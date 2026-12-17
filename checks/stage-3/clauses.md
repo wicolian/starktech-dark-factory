@@ -1,6 +1,6 @@
 | # | Section | Clause | Proof |
 |---|---|---|---|
-| C1 | Exposure — Stage 3: dependencies and reading the past | The stage-1 and stage-2 requirements continue to apply, with the changes below. | probes.py s1_*, s2_*: every probe of stages 1 and 2 through a view that also requires `requires` on each release and `via` on each exposure; the stage 2 browser probes (checks/stage-2/dashboard.py) |
+| C1 | Exposure — Stage 3: dependencies and reading the past | The stage-1 and stage-2 requirements continue to apply, with the changes below. | probes.py s1_*, s2_*: every probe of stages 1 and 2 through a view that also requires `requires` on each release and `via` on each exposure; the browser probes checks/stage-3/dashboard.py, which include those of stage 2 |
 | C2 | Exposure — Stage 3: dependencies and reading the past | Numbered | heading: proved by the clauses below |
 | C3 | Exposure — Stage 3: dependencies and reading the past | section references such as §3 and §10 refer to `stage-1.md`; named sections such as | heading: proved by the clauses below |
 | C4 | Exposure — Stage 3: dependencies and reading the past | "Versions" refer to `stage-2.md`. | heading: proved by the clauses below |
