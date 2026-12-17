@@ -11,7 +11,7 @@ Each stage folder is a complete service with its own `Dockerfile` and `RUN.md`.
 
 | Folder | What it holds | State |
 |---|---|---|
-| `stage-1/` | HTTP API that tracks what deployments run, what they are exposed to, and the daily patch plan | in progress, not accepted yet |
+| `stage-1/` | HTTP API that tracks what deployments run, what they are exposed to, and the daily patch plan | accepted by the judge seat at commit 632686f |
 
 With Docker installed:
 

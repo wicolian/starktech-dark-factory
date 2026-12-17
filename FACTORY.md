@@ -145,7 +145,7 @@ becomes a check and a line in `LEARNING.md`.
 | Time per stage | **at the end** |
 | Model spend per seat | **at the end**, from `usage.json` |
 | RETURNs per stage | **at the end** |
-| Score against the starting policy | **at the end** |
+| Score against the starting policy | Stage 1: 57.3% of the starting policy's loss avoided, as a mean over 8 cases the judge chose; worst case 52.5%. Later stages: **at the end** |
 
 Measured so far, from the commit times: every endpoint was on the main branch 12 minutes after the
 setup commit.
