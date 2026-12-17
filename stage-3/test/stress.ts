@@ -107,6 +107,11 @@ const WRITTEN: ((release: number) => [string, string])[] = [
   (r) => [`1:1.${r}~rc1-1`, `1:01.0${r}~rc1-01`],
 ];
 const version = (p: number, release: number) => WRITTEN[p % 4](release)[0];
+/** Packages of one block are in one ecosystem, and a deployment runs all of them or none. */
+const blockOf = (p: number) => `${p % 4}/${Math.floor(p / 40)}`;
+/** From its tenth on, a release needs the packages before it in its block at most ten releases older. */
+const requires = (p: number, release: number) => range(p).filter((other) => blockOf(other) === blockOf(p)).map((other) =>
+  ({ package: `pkg-${other}`, range: { introduced: release < 10 ? null : version(other, release - 10), fixed: null } }));
 const releaseOf = (text: string) => Number.parseInt(text.split('.')[1]);
 const deploymentId = (d: number) => `d${String(d).padStart(3, '0')}`;
 const packageId = (p: number) => ({ ecosystem: ECOSYSTEMS[p % 4], package: `pkg-${p}` });
@@ -121,7 +126,8 @@ const advisories = range(ADVISORIES).map((a) => ({
 }));
 /** runs[d] maps each package the deployment runs to its release; old ones, so that much is open. */
 const runs = range(DEPLOYMENTS).map(() =>
-  new Map(shuffled(range(PACKAGES)).slice(0, RUNS).map((p) => [p, random(10)])));
+  new Map(shuffled([...new Set(range(PACKAGES).map(blockOf))])
+    .flatMap((block) => range(PACKAGES).filter((p) => blockOf(p) === block)).slice(0, RUNS).map((p) => [p, random(10)])));
 
 function scan(d: number, day: number): Job {
   const packages = [...runs[d]].map(([p, r]) => ({ ...packageId(p), version: WRITTEN[p % 4](r)[random(2)] }));
@@ -130,7 +136,11 @@ function scan(d: number, day: number): Job {
 
 function read(day: number): Job {
   const d = random(DEPLOYMENTS);
-  const kind = random(10);
+  const kind = random(13);
+  const past = random(day || 1);
+  if (kind === 10) return () => get('/exposures as_of', `/exposures?limit=500&after=${deploymentId(d)}/A0&as_of=${past}`);
+  if (kind === 11) return () => get('/deployments/{id} as_of', `/deployments/${deploymentId(d)}?as_of=${past}`);
+  if (kind === 12) return () => get('/summary as_of', `/summary?as_of=${past}`);
   if (kind < 3) return () => get('/exposures', `/exposures?limit=500&after=${deploymentId(d)}/A0`);
   if (kind < 4) return () => get('/exposures', '/exposures?limit=500', `team-${d % TEAMS}`);
   if (kind < 5) return () => get('/exposures', `/exposures?ecosystem=${ECOSYSTEMS[d % 4]}&limit=${d % 2 ? 50 : 500}`);
@@ -148,7 +158,8 @@ const reads = (count: number, day: number) => range(count).map(() => read(day));
 async function oneDay(day: number): Promise<void> {
   await runAll([
     ...releases.filter((r) => r.day === day).map(({ p, r }) => () =>
-      post('/releases', '/releases', 'feed', 201, { ...packageId(p), version: version(p, r), day })),
+      post('/releases', '/releases', 'feed', 201,
+        { ...packageId(p), version: version(p, r), day, requires: requires(p, r) })),
     ...advisories.filter((a) => a.day === day).map((a) => () =>
       post('/advisories', '/advisories', 'feed', 201, {
         advisory_id: a.id, ...packageId(a.p), ranges: [{ introduced: null, fixed: version(a.p, a.fixed) }],

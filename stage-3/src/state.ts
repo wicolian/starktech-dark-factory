@@ -48,6 +48,8 @@ interface Package {
   releases: Release[];
   /** By canonical version, so that every way to write a version finds its release. */
   byVersion: Map<string, Release>;
+  /** By version as scans have written it. Every scan that wrote it so shares the one object. */
+  installed: Map<string, Installed>;
   advisories: Advisory[];
   /** Those of any release on this package. */
   requiredBy: Requirement[];
@@ -281,9 +283,14 @@ export class Fleet {
 
   scan(deployment: Deployment, body: ScanBody): PreparedWrite {
     const found = body.packages.map((item): [Package, Installed] => {
+      const pkg = this.#packages.get(nameOf(item));
+      const known = pkg?.installed.get(item.version);
+      if (known) return [pkg!, known];
       const release = this.#released(item);
       if (!release) throw unknownRelease(item);
-      return [this.#packages.get(nameOf(item))!, { release, version: item.version }];
+      const installed = { release, version: item.version };
+      pkg!.installed.set(item.version, installed);
+      return [pkg!, installed];
     });
     return {
       status: 200,
@@ -433,7 +440,7 @@ export class Fleet {
   #package(id: PackageId): Package {
     const known = this.#packages.get(nameOf(id));
     if (known) return known;
-    const pkg = { ecosystem: id.ecosystem, name: id.package, releases: [], byVersion: new Map(), advisories: [], requiredBy: [] };
+    const pkg = { ecosystem: id.ecosystem, name: id.package, releases: [], byVersion: new Map(), installed: new Map(), advisories: [], requiredBy: [] };
     this.#packages.set(nameOf(id), pkg);
     return pkg;
   }
@@ -563,7 +570,7 @@ function isExploitedOn({ exploitedDay }: Advisory, day: number): boolean {
 /** The same packages at the same versions, written the same way. Both are in package order. */
 function sameSoftware(a: Standing['runs'], b: Standing['runs']): boolean {
   if (a.size !== b.size) return false;
-  return Array.from(a).every(([pkg, { version }]) => b.get(pkg)?.version === version);
+  return Array.from(a).every(([pkg, installed]) => b.get(pkg) === installed);
 }
 
 function notFound(kind: string, id: string): ApiError {
