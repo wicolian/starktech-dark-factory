@@ -29,14 +29,14 @@ const SHOWN_THOUGH_STOPPED = 0.001;
 /** Rounds that refine the share carried out and the stops of teams: the two depend on each other. */
 const ROUNDS = 5;
 
-/** Days looked back, the quarters a service has to hold. It bounds the work of a plan. */
-const RECORD_DAYS = 180;
+/** Days looked back, a quarter. It bounds the work of a plan. */
+const RECORD_DAYS = 90;
 
 /** What one plan asked of one deployment. */
 interface Asked {
   day: number;
   deployment: number;
-  releases: Map<number, number>;
+  upgrades: { pkg: number; release: number }[];
   /** How many of them a scan has shown. */
   shown: number;
   /** A later scan is there, so what it does not show has failed. */
@@ -49,8 +49,8 @@ export function carriedOut(input: PlannerInput): CarriedOut {
   const asked = history.flatMap((plan) => askedBy(plan, input));
   const reported = reportedWithin(history, today);
   /** The chance that no scan shows any of the upgrades, given the share that is carried out. */
-  const silence = ({ day, releases, answered }: Asked, share: number): number => {
-    const allFailed = (1 - share) ** releases.size;
+  const silence = ({ day, upgrades, answered }: Asked, share: number): number => {
+    const allFailed = (1 - share) ** upgrades.length;
     return answered ? allFailed : allFailed + (1 - allFailed) * (1 - reported(today - day));
   };
 
@@ -66,7 +66,7 @@ export function carriedOut(input: PlannerInput): CarriedOut {
     for (const of of asked) {
       const day = evidence[deployments[of.deployment].team][of.day - firstDay];
       const silent = silence(of, share);
-      day.going *= of.shown > 0 ? 1 - (1 - share) ** of.releases.size : silent;
+      day.going *= of.shown > 0 ? 1 - (1 - share) ** of.upgrades.length : silent;
       if (of.shown > 0) day.stopped *= SHOWN_THOUGH_STOPPED;
       const most = Math.max(day.going, day.stopped);
       day.going /= most;
@@ -76,10 +76,10 @@ export function carriedOut(input: PlannerInput): CarriedOut {
 
     let shown = START_CASES * START_SHARE;
     let expected = START_CASES;
-    for (const { day, deployment, releases, shown: own, answered } of asked) {
+    for (const { day, deployment, upgrades, shown: own, answered } of asked) {
       const going = 1 - stopped[deployments[deployment].team][day - firstDay];
       shown += own;
-      expected += own + going * (releases.size - own) * (answered || own > 0 ? 1 : reported(today - day));
+      expected += own + going * (upgrades.length - own) * (answered || own > 0 ? 1 : reported(today - day));
     }
     share = Math.min(MOST_CARRIED_OUT, shown / expected);
   }
@@ -99,18 +99,21 @@ export function carriedOut(input: PlannerInput): CarriedOut {
 }
 
 function askedBy({ day, upgrades }: PlannerInput['history'][number], { deployments }: PlannerInput): Asked[] {
-  const asked = new Map<number, Asked>();
-  for (const { deployment, pkg, release, seenDay } of upgrades) {
-    let of = asked.get(deployment);
-    if (!of) {
+  const asked: Asked[] = [];
+  const of: (Asked | undefined)[] = new Array(deployments.length);
+  for (const upgrade of upgrades) {
+    const { deployment, seenDay } = upgrade;
+    let own = of[deployment];
+    if (!own) {
       const { lastScanDay } = deployments[deployment];
-      of = { day, deployment, releases: new Map(), shown: 0, answered: lastScanDay !== null && lastScanDay > day };
-      asked.set(deployment, of);
+      own = { day, deployment, upgrades: [], shown: 0, answered: lastScanDay !== null && lastScanDay > day };
+      of[deployment] = own;
+      asked.push(own);
     }
-    of.releases.set(pkg, release);
-    if (seenDay !== null) of.shown++;
+    own.upgrades.push(upgrade);
+    if (seenDay !== null) own.shown++;
   }
-  return [...asked.values()];
+  return asked;
 }
 
 /** The chance that an upgrade carried out was seen so many days after its plan, from those seen so far. */
@@ -144,18 +147,18 @@ function hiddenUpgrades(
   /** For each plan, how likely it is that it was the first, and is not reported yet. */
   const first: number[] = [];
   let allFailed = 1;
-  plans.forEach(({ day, releases }, i) => {
-    const some = going[i] * (1 - (1 - share) ** releases.size);
+  plans.forEach(({ day, upgrades }, i) => {
+    const some = going[i] * (1 - (1 - share) ** upgrades.length);
     first.push(allFailed * some * (1 - reported(day)));
     allFailed *= 1 - some;
   });
   const sum = first.reduce((a, b) => a + b, allFailed);
   let earlier = 0;
-  plans.forEach(({ releases }, i) => {
+  plans.forEach(({ upgrades }, i) => {
     const now = first[i] / sum;
-    const chance = (now * share) / (1 - (1 - share) ** releases.size) + earlier * share * going[i];
+    const chance = (now * share) / (1 - (1 - share) ** upgrades.length) + earlier * share * going[i];
     earlier += now;
-    for (const [pkg, release] of releases) {
+    for (const { pkg, release } of upgrades) {
       const before = hidden.get(pkg);
       hidden.set(pkg, {
         release: Math.max(release, before?.release ?? 0),
