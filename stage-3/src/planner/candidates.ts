@@ -40,8 +40,16 @@ export function listCandidates(input: PlannerInput, runners: Runner[], record: F
     if (same) same.joining.add(runner);
     else found.set(key, { releases, shared, joining: new Set([runner]) });
   }
+  const running: Runner[][] = input.packages.map(() => []);
+  for (const runner of runners) for (const pkg of runner.runs.keys()) running[pkg].push(runner);
+  const runningAny = (packages: number[]): Runner[] => (
+    packages.length === 1 ? running[packages[0]]
+      : [...new Set(packages.flatMap((pkg) => running[pkg]))].sort((a, b) => a.deployment - b.deployment)
+  );
   return Array.from(found.values(), ({ releases, shared, joining }) => {
-    const joined = shared ? runners.filter((runner) => joining.has(runner) || joins(input, runner, releases)) : [...joining];
+    const joined = shared
+      ? runningAny([...releases.keys()]).filter((runner) => joining.has(runner) || joins(input, runner, releases))
+      : [...joining];
     return {
       releases,
       deployments: joined.map(({ deployment }) => deployment),
