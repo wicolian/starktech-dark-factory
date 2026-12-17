@@ -56,6 +56,11 @@ export class Plan {
   /** The fewest upgrades that may join the plan together and move the package to one of `targets`. */
   setFor(deployment: number, pkg: number, targets: number[]): Moves | null {
     if (targets.length === 0) return null;
+    // Most upgrades can go alone, and then there is nothing to search.
+    for (const release of targets) {
+      const alone = new Map([[pkg, release]]);
+      if (this.allows(deployment, alone)) return alone;
+    }
     return joiningSet({
       input: this.#input,
       deployment,
