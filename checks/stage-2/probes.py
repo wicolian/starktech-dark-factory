@@ -470,18 +470,28 @@ def concurrent2():
 
 
 # -- differential fuzz ---------------------------------------------------------------------------
+class Fuzz:
+    """What a later stage adds to the sequences of fuzz_round."""
+    packages = [(e, n) for e in ECOS for n in ("a", "b")] + [("plain", "a-b"), ("plain", "a0")]
+    def release(self, r, m, p): return {}          # further fields of a release of p
+    def read(self, r, m): return {}                # further query parameters of GET /summary, /deployments/{id} and /exposures
+
+
+FUZZ = Fuzz()
+
+
 def fuzz_round(seed, steps, restart=None, m=None, history=()):
     r = random.Random(seed); cont = m is not None; m = m or model.Model(); step = stepper(m, f"fuzz2 {seed}"); history = list(history)
     ids = list(m.deps) or r.sample(["d1", "d2", "d10", "D1", "d-1", "d_1", "d.1", "d:1"], 5); pre = "n" if cont else "k"
     if not cont: step.reset(world(deployments=[{"deployment_id": i, "team_id": r.choice(["t1", "t2"]), "criticality": r.randint(1, 5), "windows": r.sample(range(7), r.randint(1, 7))} for i in ids]))
-    pk, held = [(e, n) for e in ECOS for n in ("a", "b")] + [("plain", "a-b"), ("plain", "a0")], list(m.held)
+    pk, held = FUZZ.packages, list(m.held)
     def tok(*who): return next((t for t, c in m.tokens.items() if c == who), None)
     def E(p): return {"package": p[1]} if p[0] == "plain" and r.random() < .5 else {"ecosystem": p[0], "package": p[1]}
     for i in range(steps):
         day = max(0, m.day + (r.choice([0, 0, 0, 0, 0, 1, 1, 2, 5, -1]) if r.random() < .95 else r.randint(0, 60))); x = r.random(); k = f"{pre}{i}"
         feed, sc = tok("feed"), tok("scanner"); t = r.choice([OPS, OPS, tok("team", "t1"), tok("team", "t2")]); p = r.choice(pk); d = r.choice(ids + ["nope"] if r.random() < .1 else ids)
         known = list(m.releases.get(p, {}).values()) or [rand_version(r, p[0])]
-        if x < .12: req = ("POST", "/releases", feed, dict(E(p), version=respell(r, p[0], r.choice(known)) if r.random() < .15 else rand_version(r, p[0]), day=day), k)
+        if x < .12: req = ("POST", "/releases", feed, dict(E(p), version=respell(r, p[0], r.choice(known)) if r.random() < .15 else rand_version(r, p[0]), day=day, **FUZZ.release(r, m, p)), k)
         elif x < .16: req = ("POST", "/yanks", feed, dict(E(p), version=respell(r, p[0], r.choice(known)) if r.random() < .9 else rand_version(r, p[0]), day=day), k)
         elif x < .20: a = day + r.choice([0, 0, 1, 3, -1]); req = ("POST", "/freezes", t, {"deployment_id": d, "from": a, "until": a + r.choice([0, 0, 2, 9, -1]), "day": day}, k)
         elif x < .28: req = ("POST", "/advisories", feed, dict(E(p), advisory_id=f"A{r.randint(0, 25)}", ranges=R(*rand_ranges(r, p[0])), severity=r.choice([0, 39, 40, 69, 70, 89, 90, 100]), likelihood=7, day=day), k)
@@ -502,14 +512,14 @@ def fuzz_round(seed, steps, restart=None, m=None, history=()):
             path, who, body, hk = r.choice(history); cur = tok(*who)
             if r.random() < .2: body = dict(body, day=body["day"] + 1); body.update({"from": body["day"]} if "from" in body else {}); body.update({"until": body["day"]} if "until" in body else {})
             req = ("POST", path, cur, body, hk)
-        elif x < .81: req = ("GET", "/summary", r.choice([OPS] * 9 + [T1]), None, None)
-        elif x < .86: req = ("GET", f"/deployments/{d}", t, None, None)
+        elif x < .81: step("GET", "/summary", r.choice([OPS] * 9 + [T1]), query=FUZZ.read(r, m)); continue
+        elif x < .86: step("GET", f"/deployments/{d}", t, query=FUZZ.read(r, m)); continue
         elif x < .88: req = ("GET", f"/advisories/A{r.randint(0, 25)}", OPS, None, None)
         elif x < .89:
             doc = export(); reset() if r.random() < .5 else None; eq(imp(doc), (204, None), f"section 13: import, fuzz {seed} step {i}"); continue
         elif x < .893 and restart: restart(); continue
         else:
-            q = {}
+            q = FUZZ.read(r, m)
             if r.random() < .4: q["ecosystem"] = r.choice(ECOS)
             if r.random() < .3: q["deployment_id"] = d
             if r.random() < .5: q["limit"] = r.choice([1, 2, 5, 500])
