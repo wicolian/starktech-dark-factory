@@ -32,7 +32,8 @@ interface Runner {
 
 /**
  * The upgrades that close an exposure. Where upgrades of a package share a slot, they are one
- * candidate, and every deployment that gains joins, also one without an exposure to close today.
+ * candidate. A deployment joins only when that closes an exposure on it: moving the others along
+ * would be free, but a plan should show a reason for each upgrade.
  */
 export function listCandidates(input: PlannerInput): Candidate[] {
   const advisoriesOf: number[][] = input.packages.map(() => []);
@@ -65,8 +66,10 @@ export function listCandidates(input: PlannerInput): Candidate[] {
     for (const runners of groups) {
       const release = bestRelease(runners, allowed);
       if (release === null) continue;
-      const joining = runners.filter((runner) => runner.release < release && saved(runner, release) >= 0);
-      if (!joining.some((runner) => closes(runner, release))) continue;
+      const joining = runners.filter(
+        (runner) => runner.release < release && closes(runner, release) && saved(runner, release) >= 0,
+      );
+      if (joining.length === 0) continue;
       const threats = advisoriesOf[pkg].map((index) => threat(index));
       candidates.push({
         pkg,

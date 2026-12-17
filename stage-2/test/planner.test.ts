@@ -14,7 +14,14 @@ function fleet(): PlannerInput {
   return {
     day: 7,
     slots: 10,
-    packages: [{ name: 'libz', releases: ['1.0.0', '1.1.0', '1.2.0'].map((version) => ({ version, day: 0, yanked: false })), sharesSlot: false, ecosystem: 'plain' }],
+    packages: [
+      {
+        ecosystem: 'plain',
+        name: 'libz',
+        sharesSlot: false,
+        releases: ['1.0.0', '1.1.0', '1.2.0'].map((version) => ({ version, day: 0, yanked: false })),
+      },
+    ],
     deployments: [
       { id: 'd1', criticality: 1, windows: [0], runs: [{ pkg: 0, release: 0 }], freezes: [] },
       { id: 'd2', criticality: 1, windows: [0], runs: [{ pkg: 0, release: 0 }], freezes: [] },
@@ -93,7 +100,7 @@ test('policy lets an upgrade wait when a named fix is about to be released', () 
   const input = fleet();
   input.slots = 1;
   for (const deployment of input.deployments) deployment.windows = [0, 1, 2, 3, 4, 5, 6];
-  input.packages.push({ name: 'libq', releases: [{ version: '1.0.0', day: 0 }, { version: '1.1.0', day: 0 }] });
+  input.packages.push({ ...input.packages[0], name: 'libq', releases: input.packages[0].releases.slice(0, 2) });
   input.deployments[1].runs = [{ pkg: 1, release: 0 }];
   const awaited = { ...advisory('A2', [true, true, true], 80), publishedDay: 6, ranges: [{ introduced: '1.0.0', fixed: '1.2.1' }] };
   input.advisories = [advisory('A1', [true, true, false], 68), awaited, { ...advisory('A3', [true, false], 50), pkg: 1 }];
@@ -103,11 +110,11 @@ test('policy lets an upgrade wait when a named fix is about to be released', () 
     { deployment: 1, advisory: 2, openedDay: 0, fixBy: 90 },
   ];
   assert.equal(policyPlan(input)[0].deployment, 1);
-  awaited.ranges = [{ introduced: '1.0.0', fixed: null as unknown as string }];
+  awaited.ranges = [{ introduced: '1.0.0', fixed: null }];
   assert.equal(policyPlan(input)[0].deployment, 0);
 });
 
-test('policy lets every deployment that gains join an upgrade that shares its slot', () => {
+test('policy upgrades every deployment with an exposure to close in the slot they share', () => {
   const input = fleet();
   input.packages[0].sharesSlot = true;
   input.slots = 1;
@@ -188,7 +195,7 @@ function randomFleet(pick: (n: number) => number): PlannerInput {
   return { day, slots: pick(8), packages, deployments, advisories, exposures, history: [] };
 }
 
-test('plans keep rules 3 and 4 on random fleets', () => {
+test('plans keep rules 3 and 4 on random fleets, and every upgrade closes an exposure', () => {
   let seed = 42;
   const pick = (n: number) => (seed = (seed * 48271) % 2147483647) % n;
   for (let round = 0; round < 1000; round++) {
@@ -197,6 +204,10 @@ test('plans keep rules 3 and 4 on random fleets', () => {
       const upgrades = choose(input);
       checkRules(input, upgrades);
       assert.deepEqual(choose(input), upgrades);
+      for (const u of upgrades) {
+        const current = input.deployments[u.deployment].runs.find((r) => r.pkg === u.pkg)!.release;
+        assert.ok(input.advisories.some((a) => a.pkg === u.pkg && a.covers[current] && !a.covers[u.release]));
+      }
     }
   }
 });
@@ -224,7 +235,7 @@ test('baseline shares slots and passes over an exposure whose version no longer 
 test('the wait for a named fix runs from publication to the first release outside the range', () => {
   const input = fleet();
   input.day = 20;
-  input.packages[0].releases = ['1.0.0', '1.1.0', '1.2.0'].map((version, i) => ({ version, day: [0, 4, 9][i] }));
+  input.packages[0].releases = ['1.0.0', '1.1.0', '1.2.0'].map((version, i) => ({ version, day: [0, 4, 9][i], yanked: false }));
   const fixedIn = (fixed: string | null, publishedDay: number) => {
     const covers = input.packages[0].releases.map(({ version }) => fixed === null || version < fixed);
     input.advisories = [{ ...advisory('A1', covers, 50), ranges: [{ introduced: null, fixed }], publishedDay }];
@@ -246,7 +257,7 @@ test('estimates start from round values and follow what the feed shows', () => {
 
   const input = fleet();
   input.day = 60;
-  input.packages[0].releases = Array.from({ length: 41 }, (_, i) => ({ version: `1.${i}.0`, day: i }));
+  input.packages[0].releases = Array.from({ length: 41 }, (_, i) => ({ version: `1.${i}.0`, day: i, yanked: false }));
   input.advisories = Array.from({ length: 38 }, (_, i) => ({
     ...advisory(`A${i}`, input.packages[0].releases.map((_, r) => r < i + 2), 50),
     ranges: [{ introduced: null, fixed: `1.${i + 2}.0` }],
