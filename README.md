@@ -11,18 +11,29 @@ Each stage folder is a complete service with its own `Dockerfile` and `RUN.md`.
 
 | Folder | What it holds | State |
 |---|---|---|
+| `stage-2/` | The newest. Adds four package ecosystems, withdrawn releases, freezes, a dashboard, and taking over the state of a stage 1 service | accepted by the judge seat at commit 9c4291c |
 | `stage-1/` | HTTP API that tracks what deployments run, what they are exposed to, and the daily patch plan | accepted by the judge seat at commit 632686f |
 
 With Docker installed:
 
 ```sh
-cd stage-1
+cd stage-2
 docker build -t exposure . && docker run -d --name exposure -e PORT=8080 -p 8080:8080 exposure
 curl -i http://localhost:8080/health
 ```
 
-`RUN.md` in the folder covers stored state and tests. `FEATURES.md` says what the service does and
-which module does it, so start there to read the code.
+The dashboard is at `http://localhost:8080/dashboard`. It asks for the operations token, which is set
+when data is loaded. To look at it with sample data (this replaces everything the service holds; the
+token is then `ops`):
+
+```sh
+python3 test/dashboard/seed.py http://localhost:8080
+```
+
+![The dashboard with sample data: how many exposures are exploited, overdue and open, the risk, and the list](stage-2/screens/2-open-light-desktop.png)
+
+`RUN.md` in the folder covers stored state, the move from stage 1, and tests. `FEATURES.md` says what
+the service does and which module does it, so start there to read the code.
 
 ## Find your way around
 

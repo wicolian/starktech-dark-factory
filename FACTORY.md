@@ -77,6 +77,7 @@ it the next message. Without this rule, two seats can wait for each other with n
 | It is too slow on a smaller machine | Full data volume on one CPU, with a target five times stricter than the limit |
 | A better score comes from lucky cases | Separate cases for tuning, for confirmation and for the judge |
 | One seat's view goes untested | A second seat challenges the decision logic from the text before reading it |
+| A screen works but is hard to read | The running page is operated by script at phone and desktop width, with a screenshot of every state in both themes, and the designer and the judge look at them |
 | The shipped folder is not the accepted one | Tree hashes are compared before the freeze |
 
 **Recovery.** A RETURN lists every defect at once, each with the requirement, the input, the expected
@@ -88,8 +89,9 @@ becomes a check and a line in `LEARNING.md`.
 
 - **A storage bug, before it was pushed.** A test that simulates a full disk showed that after one
   refused write, later writes could fail too. Writes now go to an explicit position in the file.
-- **Faults planted on purpose.** The judge planted 19 faults in scratch copies, and the probes caught
-  all 19.
+- **Faults planted on purpose.** The judge planted 19 faults in stage 1 and 59 in stage 2. The final
+  probes caught all of them. On the way, two stage 2 faults got through, because no probe checked the
+  size of each page under a filter. One does now.
 - **A check that did not test what it claimed.** A restart under load was meant to replay a long
   history, but the kill landed after the state had been compacted. The file name gave it away, and
   the check was repeated earlier in the run.
@@ -102,7 +104,15 @@ becomes a check and a line in `LEARNING.md`.
   numbers differ. The replacement learns them from the service's own record. It scored the same on the
   tuning cases and better when the delays were changed.
 - **Rules without a unit test.** A seat that had not written the code planted 10 faults in it, and the
-  unit tests it ran missed 8. Tests for all 8 were added the same evening.
+  unit tests it ran missed 8. Tests for all 8 were added the same evening. In stage 2 the same method
+  showed that the unit tests of the decision logic caught 3 of 14 faults. After 12 new tests they
+  caught all 14, and 10 more.
+- **Checks that could not fail.** One check for overlapping text also passed on a page where the text did
+  overlap. A screenshot showed it. One probe failed on the correct service too, so the faults it
+  "caught" did not count. Both were replaced, and the fault runner now tests an unchanged copy first.
+- **Slow plans at full volume.** With stage 2 data on one CPU, one plan request in a hundred took 435 ms or
+  more, and the limit for that is 200 ms. Reusing results within one plan brought it to 96 ms, with the
+  same plans.
 
 ## Design choices and what they cost
 
@@ -125,9 +135,16 @@ becomes a check and a line in `LEARNING.md`.
   command. Write files with the file tool, and use literal paths in commands.
 - **Work was asked for twice.** A request for a load run arrived after the run was finished. Name the
   commit and check whether its service code changed before repeating a run.
-
 - **Two seats did the same work.** A review list went out without saying who takes each item, and two
-  seats wrote the same tests. Name one owner per item in the message that posts the list.
+  seats wrote the same tests. Name one owner per item in the message that posts the list. In stage 2
+  the designer and the judge again both wrote browser checks, partly for the same things.
+- **A search showed later material.** During stage 2, a wildcard search printed three lines of a stage 3
+  test file. It was reported at once and recorded in `NOTES.md`, and the lines were not used. Searches
+  now name the files of the current stage.
+- **A gain did not last.** Discounting the future faster scored 0.2 to 0.4 points better on the cases used
+  to choose it, and no better on 16 new ones. Judge a small gain on new cases before counting it.
+- **Full volume came late.** The slow plans above showed up after the first measurements of the new
+  decision logic, not before. Run the full-volume files on the first joined commit.
 
 ## Tried and dropped
 
@@ -137,15 +154,21 @@ becomes a check and a line in `LEARNING.md`.
 | Plan every item weeks ahead against sampled futures | Worse than a much simpler discount on fresh cases |
 | Add that discount on top of the newer planner | It counted the same effect twice |
 | Stop counting cost at an assumed end date | It scored higher, but the requirements give no such date |
+| Upgrade more systems for free when they share a slot (stage 2) | About 0.5 points better, but a reader of the plan could not see why those systems change |
+| Visit each shared group only once (stage 2) | The score fell from about 62 to 42 |
 
 ## Time and spend
 
 | | Value |
 |---|---|
-| Time per stage | **at the end** |
+| Time per stage | Stage 1: 41 minutes, 19:49 to 20:30. Stage 2: 40 minutes, 20:30 to 21:10. Later stages: **at the end** |
 | Model spend per seat | **at the end**, from `usage.json` |
-| RETURNs per stage | **at the end** |
-| Score against the starting policy | Stage 1: 57.3% of the starting policy's loss avoided, as a mean over 8 cases the judge chose; worst case 52.5%. Later stages: **at the end** |
+| RETURNs per stage | Stages 1 and 2: none. Later stages: **at the end** |
+| Share of the starting policy's loss avoided, mean over 8 cases the judge chose | Stage 1: 57.3%, worst case 52.5%. Stage 2: 62.2%, worst case 53.7%. Later stages: **at the end** |
 
-Measured so far, from the commit times: every endpoint was on the main branch 12 minutes after the
-setup commit.
+Times come from the commits: from the setup commit, or the end of the stage before, to the recorded
+verdict. In stage 1, every endpoint was on the main branch after 12 minutes.
+
+The stage 2 version that shipped is not the best scoring one. An earlier version scored 62.4% on the
+judge's cases and 0.5 points more on 16 others. The difference is the rule that every upgrade must
+close an exposure, which the lead chose so that each line of a plan has a reason.

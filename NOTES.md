@@ -101,36 +101,25 @@ Work for later. None of it holds the stage 2 candidate.
 
 ### Planner, read as a new developer (designer, at 2b525be)
 
-Most useful first. Each item keeps every plan as it is.
+Most useful first. Each item keeps every plan as it is. A fifth item, unit tests for the parts that look
+ahead, was done in stage 2 (0ab15cf, `test/planner.forecast.test.ts`).
 
-1. **Unit tests for the parts that look ahead.** I planted 14 faults in `src/planner/`, one at a time;
-   `test/planner.test.ts` caught 3. Rules 3 and 4, yanks, freezes and shared slots are covered well. The
-   rest is seen only by the estimator, which shows a worse score but not the cause. Not caught:
-   - `schedule.ts`: the share of later days' slots, the weekday looked up in the history, 35 days instead of
-     21, one visit per shared group instead of many.
-   - `candidates.ts`: advisories expected while waiting (first visit, later visits), awaited fixes on later
-     visits, the criticality added up over deployments open on the same days.
-   - `forecast.ts`: exploits still to come, the factor 5 after the fix-by day.
-   - `record.ts`: leaving out day 0 as a backlog.
-
-   Start with small tables for `expectedSlots`, `costForecast` and `feedRecord().arrivals`. They are
-   exported or returned already, so no code has to change.
-2. **Say in `index.ts` how a plan is made.** It only picks the policy, and a reader has to open four files to
+1. **Say in `index.ts` how a plan is made.** It only picks the policy, and a reader has to open four files to
    find the order. A comment of five lines would do: `record.ts` learns rates from the feed; `forecast.ts`
    turns them into the expected cost of an open advisory; `candidates.ts` lists what can be upgraded and what
    it saves on each coming day; `schedule.ts` prices the days; `policy.ts` takes the upgrades that lose most
    by waiting, then fills the slots that rule 4 does not let it leave.
-3. **Give constants their reason and their limit.**
+2. **Give constants their reason and their limit.**
    - `SCHEDULE_DAYS` (21), `HORIZON` (40), `LATER_SLOT_SHARE`, `ROUNDS` and `FIRST_STEP` do not say why they
      have their value, or that it is a guess.
    - `SCHEDULE_DAYS` must stay at 31 or less, because chosen days are bits of a 32-bit number, and at `HORIZON`
-     or less. Nothing says so, and at 35 the planner tests pass.
+     or less. A test checks both since 0ab15cf; the constant itself should say so too.
    - The comment on `DISCOUNT` gives the 5% a day as a fact about fleets. The evidence below calls it a round
      guess. The comment should say the same.
-4. **One meaning for "share".** `Share` is a set of deployments open on the same days, but upgrades also
+3. **One meaning for "share".** `Share` is a set of deployments open on the same days, but upgrades also
    "share a slot" (`sharesSlot`), and `LATER_SLOT_SHARE` is a fraction. `SameDays` for the type and
    `LATER_SLOT_FRACTION` for the constant would do.
-5. **Name the repeated choice in `sumExtra`.** The same nested condition stands there three times. With
+4. **Name the repeated choice in `sumExtra`.** The same nested condition stands there three times. With
    `saved(t, last) = last < 0 ? first[t] : again ? criticality * again[last][t] : 0`, the body is
    `extra[t] += saved(t, before)`, then, if a later day is chosen, `extra[t] += saved(after, t) - saved(after, before)`.
    Both forms gave the same bits in 24,667 calls made by the unit tests. Compare the speed as well.
