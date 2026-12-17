@@ -39,6 +39,7 @@ function plannerInput({ day, slots }: PlanBody, known: Known): PlannerInput {
   const advisories = [...known.advisories].filter(({ withdrawn }) => !withdrawn).sort((a, b) => compareText(a.id, b.id));
   const advisoryIndex = new Map(advisories.map((advisory, index) => [advisory, index]));
   const deployments = [...known.deployments];
+  const teams = [...new Set(deployments.map(({ teamId }) => teamId))];
   const deploymentIndex = new Map(deployments.map((deployment, index) => [deployment, index]));
   return {
     day,
@@ -59,8 +60,10 @@ function plannerInput({ day, slots }: PlanBody, known: Known): PlannerInput {
         })),
       })),
     })),
-    deployments: deployments.map(({ id, freezes, standing: { latest: { criticality, windows, runs } } }) => ({
+    deployments: deployments.map(({ id, teamId, freezes, standing: { latest: { criticality, windows, runs, lastScanDay } } }) => ({
       id,
+      team: teams.indexOf(teamId),
+      lastScanDay,
       criticality,
       windows,
       runs: Array.from(runs, ([pkg, { release }]) => ({ pkg: packageIndex.get(pkg)!, release: release.position })),

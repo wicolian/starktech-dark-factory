@@ -29,9 +29,14 @@ export interface PlannerInput {
     sharesSlot: boolean;
     releases: { version: string; day: number; yanked: boolean; requires: Requirement[] }[];
   }[];
-  /** In id order. `runs[].release` indexes the package's releases. */
+  /**
+   * In id order. `team` is the same number for all deployments of a team. `runs` is what the scan with the
+   * highest day found, `lastScanDay` that day; `runs[].release` indexes the package's releases.
+   */
   deployments: {
     id: string;
+    team: number;
+    lastScanDay: number | null;
     criticality: number;
     windows: number[];
     runs: { pkg: number; release: number }[];
