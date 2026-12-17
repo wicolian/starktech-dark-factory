@@ -1,0 +1,50 @@
+import type { Ecosystem, Range } from '../versions/index.ts';
+
+/**
+ * Everything a plan may depend on, as of the moment it is asked for.
+ * Packages, deployments, advisories and releases are referred to by their index.
+ */
+export interface PlannerInput {
+  day: number;
+  slots: number;
+  /**
+   * In order of ecosystem, then name. Releases are in version order, oldest first, each version
+   * once. `sharesSlot`: upgrades of the package to one release take one slot together.
+   */
+  packages: {
+    ecosystem: Ecosystem;
+    name: string;
+    sharesSlot: boolean;
+    releases: { version: string; day: number; yanked: boolean }[];
+  }[];
+  /** In id order. `runs[].release` indexes the package's releases. */
+  deployments: {
+    id: string;
+    criticality: number;
+    windows: number[];
+    runs: { pkg: number; release: number }[];
+    /** Those that are current or still to come, both days included. */
+    freezes: { from: number; until: number }[];
+  }[];
+  /** `pkg` is -1 for a package without a release. `covers[i]`: release i is inside a range. */
+  advisories: {
+    id: string;
+    pkg: number;
+    ranges: Range[];
+    covers: boolean[];
+    severity: number;
+    likelihood: number;
+    publishedDay: number;
+    exploitedDay: number | null;
+  }[];
+  /** The open exposures. */
+  exposures: { deployment: number; advisory: number; openedDay: number; fixBy: number }[];
+  /** Earlier plans, oldest first. */
+  history: { day: number; slots: number }[];
+}
+
+export interface PlannedUpgrade {
+  deployment: number;
+  pkg: number;
+  release: number;
+}

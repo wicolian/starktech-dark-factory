@@ -1,0 +1,130 @@
+/** How many days ahead upgrades are placed. */
+export const SCHEDULE_DAYS = 21;
+/** Share of later days' slots open to the upgrades known today; the rest go to new exposures. */
+const LATER_SLOT_SHARE = 0.8;
+const ROUNDS = 25;
+const FIRST_STEP = 0.5;
+
+/** The deployments of a job that can be upgraded on the same days. */
+export interface Share {
+  open: boolean[];
+  criticality: number;
+  /** What the upgrade saves when first made `t` days ahead. */
+  first: Float64Array;
+}
+
+/** Upgrades that take one slot together on each day they are made. */
+export interface Job {
+  shares: Share[];
+  /**
+   * `again[s][t]`: what bringing the package up to date `t` days ahead saves when it was last done
+   * `s` days ahead, per unit of criticality. `null` for a job that is placed only once.
+   */
+  again: Float64Array[] | null;
+}
+
+/** The slots expected on each of the coming days: today's are known, later days repeat last week's. */
+export function expectedSlots(day: number, slots: number, history: { day: number; slots: number }[]): number[] {
+  return Array.from({ length: SCHEDULE_DAYS }, (_, ahead) => {
+    if (ahead === 0) return slots;
+    const sameWeekday = history.findLast((plan) => plan.day % 7 === (day + ahead) % 7);
+    return (sameWeekday?.slots ?? slots) * LATER_SLOT_SHARE;
+  });
+}
+
+/**
+ * Prices each coming day's slots so that demand meets supply: every job asks for the days that
+ * save more than their price, and prices rise on crowded days and fall on quiet ones.
+ */
+export function slotPrices(jobs: Job[], slots: number[]): Float64Array {
+  const supply = slots.reduce((sum, n) => sum + n, 0);
+  const best = jobs.map((job) => Math.max(...extraSaved(job, 0))).sort((a, b) => b - a);
+  const start = best[Math.min(best.length - 1, Math.floor(supply))] ?? 1;
+  const prices = new Float64Array(slots.length).fill(Math.max(1, start));
+  for (let round = 0; round < ROUNDS; round++) {
+    const demand = new Float64Array(slots.length);
+    for (const job of jobs) for (const t of place(job, prices, 0).days) demand[t]++;
+    const step = FIRST_STEP / (1 + round / 8);
+    for (let t = 0; t < prices.length; t++) {
+      const excess = Math.min(1, demand[t] / Math.max(1, slots[t]) - 1);
+      prices[t] = Math.max(1, prices[t] * Math.exp(step * excess));
+    }
+  }
+  return prices;
+}
+
+/** What is lost when the job is not done today: the best schedule that includes today less the best without. */
+export function costOfWaiting(job: Job, prices: Float64Array): number {
+  return place(job, prices, 1, [0]).value - place(job, prices, 1).value;
+}
+
+/**
+ * Adds days to those already `taken`, each time the one that saves the most above its price, until
+ * none does. `value` is what all the days save, less the prices of the added ones.
+ */
+function place(job: Job, prices: Float64Array, from: number, taken: number[] = []): { days: number[]; value: number } {
+  const days = [...taken];
+  let chosen = 0;
+  let value = 0;
+  for (const t of taken) {
+    value += extraSaved(job, 0)[t];
+    chosen |= 1 << t;
+  }
+  const most = job.again ? SCHEDULE_DAYS : 1;
+  while (days.length < most) {
+    const extra = extraSaved(job, chosen);
+    let best = -1;
+    let gain = 0;
+    for (let t = from; t < SCHEDULE_DAYS; t++) {
+      if (extra[t] - prices[t] > gain) {
+        gain = extra[t] - prices[t];
+        best = t;
+      }
+    }
+    if (best < 0) break;
+    days.push(best);
+    chosen |= 1 << best;
+    value += gain;
+  }
+  return { days, value };
+}
+
+/** The results of `extraSaved`: every round of prices asks for mostly the same days again. */
+const known = new WeakMap<Job, Map<number, Float64Array>>();
+
+/** What one more day saves on top of the `chosen` ones, for each coming day. Bit `t` of `chosen` stands for day `t`. */
+function extraSaved(job: Job, chosen: number): Float64Array {
+  let results = known.get(job);
+  if (!results) known.set(job, (results = new Map()));
+  let extra = results.get(chosen);
+  if (!extra) results.set(chosen, (extra = sumExtra(job, chosen)));
+  return extra;
+}
+
+function sumExtra({ shares, again }: Job, chosen: number): Float64Array {
+  const extra = new Float64Array(SCHEDULE_DAYS);
+  for (const { open, criticality, first } of shares) {
+    /** The chosen day before `t` on which this share is open, and the next one; -1 for none. */
+    let before = -1;
+    let after = nextChosen(open, chosen, 0);
+    for (let t = 0; t < SCHEDULE_DAYS; t++) {
+      if (!open[t]) continue;
+      if (t === after) {
+        before = t;
+        after = nextChosen(open, chosen, t + 1);
+        continue;
+      }
+      extra[t] += before < 0 ? first[t] : again ? criticality * again[before][t] : 0;
+      if (after >= 0) {
+        extra[t] += (again ? criticality * again[t][after] : 0)
+          - (before < 0 ? first[after] : again ? criticality * again[before][after] : 0);
+      }
+    }
+  }
+  return extra;
+}
+
+function nextChosen(open: boolean[], chosen: number, from: number): number {
+  for (let t = from; t < SCHEDULE_DAYS; t++) if (open[t] && chosen & (1 << t)) return t;
+  return -1;
+}
