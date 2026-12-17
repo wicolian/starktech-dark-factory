@@ -25,7 +25,7 @@ export interface Runner {
   open: boolean[];
   /** The advisories on a package it runs, open on it or not. */
   threats(pkg: number): Threat[];
-  /** What upgrading the package saves when made today; negative when the release is the worse one. */
+  /** What upgrading the package to a newer release saves when made today; negative when that is the worse one. */
   saved(pkg: number, release: number): number;
 }
 
@@ -51,11 +51,14 @@ export function listRunners(input: PlannerInput, record: FeedRecord): Runner[] {
     );
     const savedOn = keep((pkg) => {
       const current = runs.get(pkg)!;
-      return input.packages[pkg].releases.map((_, release) => {
-        let sum = 0;
-        for (const { covers, cost } of threats(pkg)) sum += cost[0] * (Number(covers[current]) - Number(covers[release]));
-        return sum * deployment.criticality;
-      });
+      const sums = new Float64Array(input.packages[pkg].releases.length);
+      for (const { covers, cost } of threats(pkg)) {
+        const weight = cost[0] * deployment.criticality;
+        for (let release = current + 1; release < sums.length; release++) {
+          if (covers[release] !== covers[current]) sums[release] += covers[current] ? weight : -weight;
+        }
+      }
+      return sums;
     });
     return {
       deployment: d,
