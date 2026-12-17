@@ -164,6 +164,24 @@ Mean loss by the first thing that kept the exposure open:
 - Knowing the exploits is worth 1%. Nothing to win there, as in stage 2.
 - No run gives a lower bound for stage 3: the planner that knows the future was only played without requirements.
 
+## Challenge to the stage 3 planner (designer)
+
+Two to three deployments, a plain library with its clients, 28 days, nothing hidden: no exploit, release or
+advisory still to come. There the best legal sequence of plans can be computed exactly. Then full quarters, offline,
+tuning seeds 1201 to 1206 in each profile (not held out).
+
+| | Loss above the best, 3,000 tiny fleets, 3 / 4 slots a day | `standard` | `shared` | `staggered` |
+|---|---|---|---|---|
+| 6912acc | 3.7% / 2.9% | 68.62 | 77.05 | 79.37 |
+| Rule 1: a set pays for the open exposures that nothing can close after it | 1.7% / 0.9% | 68.63 | 77.18 | 79.25 |
+| Rules 1 and 2: and counts only what it adds to what its other packages could do alone | 1.4% / 0.6% | 68.67 | 77.10 | 79.22 |
+| 8baf9b6: a requirement with an upper end costs the next fix | 2.8% / 2.0% | 69.32 | 77.23 | 79.95 |
+
+- **Rules 1 and 2 are not kept.** They repair real mistakes in the tiny fleets and gain nothing in a quarter, and their
+  slowest plans took over a second. Likely reason, not tested: new releases open closed doors again, and slots are the tighter limit.
+- **8baf9b6** is better than 6912acc on 12 of the 18 quarters, equal on 2, worse on 4.
+- Also tried: better releases in the same slots once a deployment's sets are chosen. No change on the one quarter played.
+
 ## How much loss is left to win: stage 2 (builder)
 
 Losses in millions on sample quarters 521 to 526, played offline with the planner of 5ed2a2f. On seed 521 the offline player and the simulator against the live service give the same loss (20,203,030). The planner that knows the future is a heuristic, so the true gap may be larger.
