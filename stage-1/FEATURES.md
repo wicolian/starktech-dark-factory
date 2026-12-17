@@ -9,6 +9,7 @@
 | Sign in as feed, scanner, team or ops; replace tokens | `src/auth.ts` | builder |
 | Publish releases and advisories, flag exploits, report scans, change deployments | `src/state.ts` | builder |
 | Read deployments, advisories, exposures and the summary | `src/state.ts` | builder |
+| Have each write checked, recorded and applied as one step | `src/service.ts` | builder |
 | Retry safely | `src/idempotency.ts` | builder |
 | Move the state to another instance | `src/transfer.ts` | builder |
 | Reach all of it over HTTP | `src/http.ts`, `src/server.ts` | builder |
