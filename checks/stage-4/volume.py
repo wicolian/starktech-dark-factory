@@ -60,6 +60,8 @@ def main():
     for rs in ("reads", "load"):
         for w in rows[rs]:
             if w["headers"].get("Idempotency-Key") in changed: w["body"] = changed[w["headers"]["Idempotency-Key"]]
+    sent = {w["headers"].get("Idempotency-Key") for w in done if w["method"] == "POST"}      # a scan postponed beyond the last day was never sent: its retry would be a new scan
+    for rs in ("reads", "load"): rows[rs] = [w for w in rows[rs] if w["method"] == "GET" or w["headers"].get("Idempotency-Key") in sent]
     rows["writes"] = done; more = lambda k: [x for _ in range(k) for x in past(r, last)]; rows["reads"] += more(120); rows["load"] += more(150); r.shuffle(rows["load"])
     for name, xs in rows.items():
         with open(os.path.join(out, name + ".jsonl"), "w") as f: f.writelines(json.dumps(x) + "\n" for x in xs)
