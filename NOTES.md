@@ -159,7 +159,7 @@ Mean loss by the first thing that kept the exposure open:
 
 - Slots bind: 1293, 1259 and 1294 of 1320 are used, and three times as many would take away about 73% of the loss.
 - Requirements cost 35 to 38 million, nearly half of the loss. That is the price of sets in slots, not all of it can be won back.
-- Exposures that need a set hold 37% to 39% of the loss, those where one upgrade was enough about 41%.
+- Exposures that need a set hold 37% to 39% of the loss, those where one upgrade was enough 41% to 43%.
 - Knowing the exploits is worth 1%. Nothing to win there, as in stage 2.
 - No run gives a lower bound for stage 3: the planner that knows the future was only played without requirements.
 
