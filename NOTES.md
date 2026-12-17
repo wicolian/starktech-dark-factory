@@ -48,3 +48,6 @@ Each line: time, seat, decision, reason, commit.
 - 19:55 lead: an exposure stays the same one when a scan moves the package to another version still inside the same advisory's ranges: rule 2 never stopped holding.
 - 19:55 lead: both fields of a range are required and may be null; a missing one is a missing field (422).
 - 19:55 lead: `windows` is returned in the order it was given.
+- 19:59 designer: `day` is at most 2^53 - 181, so `day + 180` (the latest fix-by) is exact; a larger one is 422.
+- 19:59 designer: a number is judged by its value, so `3.0` is the integer 3; a JSON object that repeats a field keeps the last one; a byte order mark is malformed JSON.
+- 19:59 designer: a record in the journal is written to the kernel, not synced to the disk: it survives a killed process or container, not a power cut. A snapshot is synced before it replaces the old file.
