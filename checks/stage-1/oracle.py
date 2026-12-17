@@ -163,14 +163,17 @@ class Model:
                 raise Err(409, "idempotency_key_reuse")
             return copy.deepcopy(seen[2])
         try:
-            if body["day"] < self.day:
+            if body["day"] < self.lowest_day(name):
                 raise Err(409, "stale_time")
             ans = getattr(self, "do_" + name)(target, body, observed)
-            self.day = body["day"]
+            self.accepted(name, body); self.day = max(self.day, body["day"])
         except Err as e:
             ans = (e.status, {"error": {"code": e.code}})
         self.answers[(caller, key)] = (path, copy.deepcopy(body), copy.deepcopy(ans))
         return ans
+
+    def lowest_day(self, name): return self.day          # the lowest day this kind of request may carry
+    def accepted(self, name, body): pass
 
     # -- bodies --------------------------------------------------------------------------------
     def check_tokens(self, b):

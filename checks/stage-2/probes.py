@@ -474,7 +474,9 @@ class Fuzz:
     """What a later stage adds to the sequences of fuzz_round."""
     packages = [(e, n) for e in ECOS for n in ("a", "b")] + [("plain", "a-b"), ("plain", "a0")]
     def release(self, r, m, p): return {}          # further fields of a release of p
-    def read(self, r, m): return {}                # further query parameters of GET /summary, /deployments/{id} and /exposures
+    def read(self, r, m): return {}                # further query parameters of GET /summary and /exposures, and of /deployments/{id} without `known`
+    def scan_day(self, r, m, day): return max(day, m.day) if p1.LATE else day
+    def more(self, r, m, day, feed, t, d): return None      # a request only a later stage has: (path, token, body)
 
 
 FUZZ = Fuzz()
@@ -491,7 +493,9 @@ def fuzz_round(seed, steps, restart=None, m=None, history=()):
         day = max(0, m.day + (r.choice([0, 0, 0, 0, 0, 1, 1, 2, 5, -1]) if r.random() < .95 else r.randint(0, 60))); x = r.random(); k = f"{pre}{i}"
         feed, sc = tok("feed"), tok("scanner"); t = r.choice([OPS, OPS, tok("team", "t1"), tok("team", "t2")]); p = r.choice(pk); d = r.choice(ids + ["nope"] if r.random() < .1 else ids)
         known = list(m.releases.get(p, {}).values()) or [rand_version(r, p[0])]
-        if x < .12: req = ("POST", "/releases", feed, dict(E(p), version=respell(r, p[0], r.choice(known)) if r.random() < .15 else rand_version(r, p[0]), day=day, **FUZZ.release(r, m, p)), k)
+        extra = FUZZ.more(r, m, day, feed, t, d)
+        if extra: req = ("POST", *extra, k)
+        elif x < .12: req = ("POST", "/releases", feed, dict(E(p), version=respell(r, p[0], r.choice(known)) if r.random() < .15 else rand_version(r, p[0]), day=day, **FUZZ.release(r, m, p)), k)
         elif x < .16: req = ("POST", "/yanks", feed, dict(E(p), version=respell(r, p[0], r.choice(known)) if r.random() < .9 else rand_version(r, p[0]), day=day), k)
         elif x < .20: a = day + r.choice([0, 0, 1, 3, -1]); req = ("POST", "/freezes", t, {"deployment_id": d, "from": a, "until": a + r.choice([0, 0, 2, 9, -1]), "day": day}, k)
         elif x < .28: req = ("POST", "/advisories", feed, dict(E(p), advisory_id=f"A{r.randint(0, 25)}", ranges=R(*rand_ranges(r, p[0])), severity=r.choice([0, 39, 40, 69, 70, 89, 90, 100]), likelihood=7, day=day), k)
@@ -499,7 +503,7 @@ def fuzz_round(seed, steps, restart=None, m=None, history=()):
         elif x < .50:
             have = [q for q in pk if m.releases.get(q) and r.random() < .6]; r.shuffle(have); dep = m.deps.get(d); runs = dep["runs"] if dep else {}
             pick = lambda q: r.choice([runs[q], *m.releases[q].values()]) if q in runs and r.random() < .7 else r.choice(list(m.releases[q].values())) if r.random() < .98 else rand_version(r, q[0])
-            req = ("POST", f"/deployments/{d}/scans", sc, {"day": day, "packages": [dict(E(q), version=respell(r, q[0], pick(q))) for q in have]}, k)
+            req = ("POST", f"/deployments/{d}/scans", sc, {"day": FUZZ.scan_day(r, m, day), "packages": [dict(E(q), version=respell(r, q[0], pick(q))) for q in have]}, k)
         elif x < .53:
             b = {"day": day, "criticality": r.randint(1, 5), "windows": r.sample(range(7), r.randint(1, 7))}
             if r.random() < .5: b.pop(r.choice(["criticality", "windows"]))
@@ -513,7 +517,7 @@ def fuzz_round(seed, steps, restart=None, m=None, history=()):
             if r.random() < .2: body = dict(body, day=body["day"] + 1); body.update({"from": body["day"]} if "from" in body else {}); body.update({"until": body["day"]} if "until" in body else {})
             req = ("POST", path, cur, body, hk)
         elif x < .81: step("GET", "/summary", r.choice([OPS] * 9 + [T1]), query=FUZZ.read(r, m)); continue
-        elif x < .86: step("GET", f"/deployments/{d}", t, query=FUZZ.read(r, m)); continue
+        elif x < .86: step("GET", f"/deployments/{d}", t, query={k: v for k, v in FUZZ.read(r, m).items() if k != "known"}); continue
         elif x < .88: req = ("GET", f"/advisories/A{r.randint(0, 25)}", OPS, None, None)
         elif x < .89:
             doc = export(); reset() if r.random() < .5 else None; eq(imp(doc), (204, None), f"section 13: import, fuzz {seed} step {i}"); continue
@@ -526,7 +530,7 @@ def fuzz_round(seed, steps, restart=None, m=None, history=()):
             if r.random() < .4: q["after"] = f"{r.choice(ids)}/A{r.randint(0, 25)}"
             step("GET", "/exposures", t, query=q); continue
         ans = step(*req)
-        if req[0] == "POST" and ans[0] not in (401, 403, 422) and not (ans[0] == 404 and req[1] not in ("/tokens", "/freezes")) and req[4] == k: history.append((req[1], m.tokens[req[2]], req[3], k))
+        if req[0] == "POST" and ans[0] not in (401, 403, 422) and not (ans[0] == 404 and req[1] not in ("/tokens", "/freezes", "/acceptances")) and req[4] == k: history.append((req[1], m.tokens[req[2]], req[3], k))
     step("GET", "/summary", OPS)
     for e in ECOS: step("GET", "/exposures", OPS, query={"limit": 500, "ecosystem": e})
     for d in ids: step("GET", f"/deployments/{d}", OPS)

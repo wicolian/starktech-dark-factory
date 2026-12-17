@@ -17,6 +17,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import oracle
 
 ARGS = None
+LATE = False         # True from stage 4 on, where a scan may be dated up to 14 days back: its own probes cover that
 PROBES = []
 FEED, SCAN, OPS, T1, T2 = "feed-tok", "scan-tok", "ops-tok", "t1-tok", "t2-tok"
 
@@ -282,7 +283,7 @@ def order():
         V(call("POST", path, tok, dict(good, day=-1), key="used"), f"section 4: body before repeated key, POST {path}")
         V(call("POST", path, tok, dict(good, extra=1, day=0)), f"section 4: body before stale_time, POST {path}")
         err(call("POST", path, tok, dict(good, day=1), key="used"), 409, "idempotency_key_reuse", f"section 4: repeated key before stale_time, POST {path}")
-        err(call("POST", path, tok, dict(good, day=9)), 409, "stale_time", f"sections 3, 4: POST {path} on an earlier day")
+        if not (LATE and path.endswith("/scans")): err(call("POST", path, tok, dict(good, day=9)), 409, "stale_time", f"sections 3, 4: POST {path} on an earlier day")
     for path, tok, wrong in (("/advisories/ZZ/exploited", FEED, OPS), ("/deployments/zz/scans", SCAN, T1), ("/deployments/zz/changes", OPS, T1)):
         err(call("POST", path, wrong, raw=b"{"), 403, "forbidden", f"section 4: permission before path ids, {path}")
         err(call("POST", path, tok, raw=b"{", key=None), 404, "not_found", f"section 4: path ids before body, {path}")
@@ -296,7 +297,7 @@ def order():
     # stale before state
     err(release("libz", "1.0.0", 9), 409, "stale_time", "section 4: stale_time before already_released")
     err(adv("A1", "libz", [(None, None)], day=9), 409, "stale_time", "section 4: stale_time before already_exists")
-    err(scan("d1", [("nope", "1.0.0")], 9), 409, "stale_time", "section 4: stale_time before unknown_release")
+    if not LATE: err(scan("d1", [("nope", "1.0.0")], 9), 409, "stale_time", "section 4: stale_time before unknown_release")
     err(plan(9, 1), 409, "stale_time", "section 4: stale_time before already_planned")
     err(call("POST", "/tokens", OPS, {"role": "feed", "token": OPS, "day": 9}), 409, "stale_time", "section 4: stale_time before token_taken")
 
@@ -622,7 +623,7 @@ def fuzz_round(seed, steps, restart=None):
         elif x < .22: req = ("POST", f"/advisories/A{r.randint(0, 25)}/exploited", feed, {"day": day}, key)
         elif x < .42:
             have = [q for q in pk if m.releases.get(q) and r.random() < .7]
-            req = ("POST", f"/deployments/{d}/scans", sc, {"day": day, "packages": [{"package": q, "version": r.choice(m.releases[q]) if r.random() < .98 else rand_version(r)} for q in r.sample(have, len(have))]}, key)
+            req = ("POST", f"/deployments/{d}/scans", sc, {"day": max(day, m.day) if LATE else day, "packages": [{"package": q, "version": r.choice(m.releases[q]) if r.random() < .98 else rand_version(r)} for q in r.sample(have, len(have))]}, key)
         elif x < .47:
             b = {"day": day, "criticality": r.randint(1, 5), "windows": r.sample(range(7), r.randint(1, 7))}
             if r.random() < .5: b.pop(r.choice(["criticality", "windows"]))
