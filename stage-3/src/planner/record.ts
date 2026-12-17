@@ -16,20 +16,22 @@ export interface FeedRecord {
 /** An exploit comes within about two weeks, counted as two cases seen. */
 const START_EXPLOIT_DELAY = 14;
 const START_EXPLOIT_CASES = 2;
+/** Rounds that refine the exploit delay: the delay and the cases still expected depend on each other. */
 const ESTIMATE_ROUNDS = 5;
 /** A named fix is released within about a week, counted as one week watched. */
 const START_FIX_DAYS = 7;
 /** Waiting days watched at one age that count as much as the overall rate. */
 const FIX_AGE_WEIGHT = 5;
+/** Ages with a chance of their own, in days: two weeks, twice the starting guess. Later ages have one in common. */
 const FIX_AGES = 14;
 /** One advisory a month for each package, counted as five days watched. */
 const START_PACE_DAYS = 30;
 const START_PACE_WATCHED = 5;
-/** Days of a package's own record that count as much as its share of the fleet. */
-const SHARE_DAYS = 30;
+/** Days of a package's own record that count as much as what its part of the fleet suggests. */
+const OWN_RECORD_DAYS = 30;
 /** Middle severity, with even odds that the newest release is affected, counted as five advisories. */
 const START_SEVERITY = 50;
-const START_NEWEST_SHARE = 0.5;
+const START_NEWEST_AFFECTED = 0.5;
 const START_ADVISORIES = 5;
 
 type Advisory = PlannerInput['advisories'][number];
@@ -102,13 +104,13 @@ function fixChance(input: PlannerInput): (age: number) => number {
     age <= FIX_AGES ? (released[age] + FIX_AGE_WEIGHT * overall) / (watched[age] + FIX_AGE_WEIGHT) : overall;
 }
 
-/** Widely run packages draw more advisories; each package's own record refines its share. */
+/** Widely run packages draw more advisories; each package's own record refines that. */
 function arrivals(input: PlannerInput): number[] {
   const published = input.packages.map(() => 0);
   const runs = input.packages.map(() => 0);
   let allPublished = 0;
   let allRuns = 0;
-  let severity = START_ADVISORIES * START_SEVERITY * START_NEWEST_SHARE;
+  let severity = START_ADVISORIES * START_SEVERITY * START_NEWEST_AFFECTED;
   let advisories = START_ADVISORIES;
   for (const { pkg, covers, severity: weight, publishedDay } of input.advisories) {
     if (pkg < 0) continue;
@@ -130,7 +132,7 @@ function arrivals(input: PlannerInput): number[] {
   const start = (START_PACE_WATCHED * input.packages.length) / START_PACE_DAYS;
   const pace = (allPublished + start) / (input.day + START_PACE_WATCHED);
   return input.packages.map((_, pkg) => {
-    const expected = (SHARE_DAYS * pace * runs[pkg]) / Math.max(1, allRuns);
-    return ((severity / advisories) * (published[pkg] + expected)) / (input.day + SHARE_DAYS);
+    const expected = (OWN_RECORD_DAYS * pace * runs[pkg]) / Math.max(1, allRuns);
+    return ((severity / advisories) * (published[pkg] + expected)) / (input.day + OWN_RECORD_DAYS);
   });
 }

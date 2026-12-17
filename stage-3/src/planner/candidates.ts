@@ -2,7 +2,7 @@ import { fixDays } from '../risk.ts';
 import { costForecast, daysFrom, pendingFix } from './forecast.ts';
 import { feedRecord } from './record.ts';
 import { isOpen } from './rules.ts';
-import { SCHEDULE_DAYS, type Job, type Share } from './schedule.ts';
+import { SCHEDULE_DAYS, type Job, type SameDays } from './schedule.ts';
 import type { PlannerInput } from './types.ts';
 
 /** One release of a package, and the deployments to upgrade to it, lowest first. */
@@ -75,7 +75,7 @@ export function listCandidates(input: PlannerInput): Candidate[] {
         pkg,
         release,
         deployments: joining.map(({ deployment }) => deployment),
-        shares: sharesOf(joining, release, record.arrivals[pkg]),
+        sameDays: bySameDays(joining, release, record.arrivals[pkg]),
         again: sharesSlot ? savedAgain(threats, release, record.arrivals[pkg]) : null,
       });
     }
@@ -115,13 +115,13 @@ function saved({ threats, criticality, release: current }: Runner, release: numb
  * clears the advisories that arrive in the meantime, and a fix that is named but not released yet
  * may be out.
  */
-function sharesOf(runners: Runner[], release: number, arrivals: number): Share[] {
-  const shares = new Map<string, Share>();
+function bySameDays(runners: Runner[], release: number, arrivals: number): SameDays[] {
+  const groups = new Map<string, SameDays>();
   for (const { open, criticality, threats, release: current } of runners) {
     const key = open.map(Number).join('');
-    let share = shares.get(key);
-    if (!share) shares.set(key, (share = { open, criticality: 0, first: new Float64Array(SCHEDULE_DAYS) }));
-    share.criticality += criticality;
+    let group = groups.get(key);
+    if (!group) groups.set(key, (group = { open, criticality: 0, first: new Float64Array(SCHEDULE_DAYS) }));
+    group.criticality += criticality;
     for (let t = 0; t < SCHEDULE_DAYS; t++) {
       if (!open[t]) continue;
       let sum = arrivals * t * daysFrom[t];
@@ -129,10 +129,10 @@ function sharesOf(runners: Runner[], release: number, arrivals: number): Share[]
         if (covers[current]) sum += cost[t];
         if (covers[release]) sum -= cost[t] * (unfixed ? unfixed[t] : 1);
       }
-      share.first[t] += criticality * sum;
+      group.first[t] += criticality * sum;
     }
   }
-  return [...shares.values()];
+  return [...groups.values()];
 }
 
 /** See `Job.again`: the advisories that arrived and the awaited fixes that came out since the last time. */

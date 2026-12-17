@@ -12,7 +12,7 @@ export function policyPlan(input: PlannerInput): PlannedUpgrade[] {
   const candidates = listCandidates(input);
   const prices = slotPrices(candidates, expectedSlots(input.day, input.slots, input.history));
   const ranked = candidates
-    .filter(({ shares }) => shares.some(({ open }) => open[0]))
+    .filter(({ sameDays }) => sameDays.some(({ open }) => open[0]))
     .map((candidate) => ({ ...candidate, urgency: costOfWaiting(candidate, prices) }))
     .sort((a, b) => b.urgency - a.urgency || a.pkg - b.pkg || a.deployments[0] - b.deployments[0]);
 

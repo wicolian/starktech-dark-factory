@@ -2,11 +2,15 @@ import { EXPLOITED_FACTOR, OVERDUE_FACTOR } from '../risk.ts';
 import { fixWait, stillToBeExploited, type FeedRecord } from './record.ts';
 import type { PlannerInput } from './types.ts';
 
-/** How many days ahead costs are counted. */
+/**
+ * How many days ahead costs are counted. A guess: by then a day counts for an eighth of today, so
+ * a longer view would change little.
+ */
 export const HORIZON = 40;
 /**
- * What a day's cost counts for compared with the day before: a plan loses about one part in twenty
- * a day, as teams deploy on their own and slots come up for another try.
+ * What a day's cost counts for compared with the day before. The further ahead, the less of a plan
+ * holds: teams deploy on their own, and slots come up for another try. The 5% a day is a round
+ * guess, not a measured rate; 3% scored the same on fresh quarters.
  */
 const DISCOUNT = 0.95;
 const discount = Array.from({ length: HORIZON }, (_, ahead) => DISCOUNT ** ahead);

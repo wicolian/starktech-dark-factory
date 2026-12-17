@@ -78,7 +78,7 @@ test('the schedule fits in the bits that hold its days, and in the days that hav
 /** A job open today and tomorrow. It saves 10 when first done on either day. */
 function twoDayJob(again: Float64Array[] | null): Job {
   const open = Array.from({ length: SCHEDULE_DAYS }, (_, t) => t < 2);
-  return { shares: [{ open, criticality: 2, first: Float64Array.from(open, (is) => (is ? 10 : 0)) }], again };
+  return { sameDays: [{ open, criticality: 2, first: Float64Array.from(open, (is) => (is ? 10 : 0)) }], again };
 }
 
 test('waiting loses what a second visit would have added, and nothing when there is only one visit', () => {
@@ -137,7 +137,7 @@ test('the backlog of day 0 does not count as the pace of new advisories', () => 
 
 test('an upgrade made later also clears the advisories that arrive until then', () => {
   const input = fleet([3]);
-  const [{ shares: [{ first }] }] = listCandidates(input);
+  const [{ sameDays: [{ first }] }] = listCandidates(input);
   const closed = costForecast(input, feedRecord(input))(0, 91);
   assertClose(first[0], 3 * closed[0]);
   const arrived = (t: number) => first[t] - 3 * closed[t];
@@ -166,10 +166,10 @@ test('a later visit brings a named fix that may have been released since the one
 test('deployments open on the same days add up, others stay apart', () => {
   const input = fleet([3, 4, 5], true);
   input.deployments[2].windows = [0];
-  const [{ shares }] = listCandidates(input);
-  assert.deepEqual(shares.map(({ criticality }) => criticality).sort(), [5, 7]);
-  const together = shares.find(({ criticality }) => criticality === 7)!;
-  const alone = shares.find(({ criticality }) => criticality === 5)!;
+  const [{ sameDays }] = listCandidates(input);
+  assert.deepEqual(sameDays.map(({ criticality }) => criticality).sort(), [5, 7]);
+  const together = sameDays.find(({ criticality }) => criticality === 7)!;
+  const alone = sameDays.find(({ criticality }) => criticality === 5)!;
   assertClose(together.first[0] / 7, alone.first[0] / 5);
   assert.deepEqual(alone.open.slice(0, 8), [true, false, false, false, false, false, false, true]);
 });

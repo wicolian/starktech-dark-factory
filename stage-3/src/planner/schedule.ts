@@ -1,12 +1,20 @@
-/** How many days ahead upgrades are placed. */
+/**
+ * How many days ahead upgrades are placed. Three weeks show every weekly window three times; the
+ * exact number is a guess. At most 31, because `place` holds days as the bits of a 32-bit number,
+ * and at most `HORIZON`, because later days have no cost.
+ */
 export const SCHEDULE_DAYS = 21;
-/** Share of later days' slots open to the upgrades known today; the rest go to new exposures. */
-const LATER_SLOT_SHARE = 0.8;
+/** Part of later days' slots open to the upgrades known today; the rest is for new exposures. A guess. */
+const LATER_SLOT_FRACTION = 0.8;
+/** Rounds of price changes. They bound the work of a plan; 50 rounds did not score better. */
 const ROUNDS = 25;
+/** The first round changes a price by a factor of at most e^0.5, about 1.6. A guess. */
 const FIRST_STEP = 0.5;
+/** After this many rounds the steps are half as large, so that prices settle. A guess. */
+const STEP_HALVES_AFTER = 8;
 
 /** The deployments of a job that can be upgraded on the same days. */
-export interface Share {
+export interface SameDays {
   open: boolean[];
   criticality: number;
   /** What the upgrade saves when first made `t` days ahead. */
@@ -15,7 +23,7 @@ export interface Share {
 
 /** Upgrades that take one slot together on each day they are made. */
 export interface Job {
-  shares: Share[];
+  sameDays: SameDays[];
   /**
    * `again[s][t]`: what bringing the package up to date `t` days ahead saves when it was last done
    * `s` days ahead, per unit of criticality. `null` for a job that is placed only once.
@@ -28,7 +36,7 @@ export function expectedSlots(day: number, slots: number, history: { day: number
   return Array.from({ length: SCHEDULE_DAYS }, (_, ahead) => {
     if (ahead === 0) return slots;
     const sameWeekday = history.findLast((plan) => plan.day % 7 === (day + ahead) % 7);
-    return (sameWeekday?.slots ?? slots) * LATER_SLOT_SHARE;
+    return (sameWeekday?.slots ?? slots) * LATER_SLOT_FRACTION;
   });
 }
 
@@ -44,7 +52,7 @@ export function slotPrices(jobs: Job[], slots: number[]): Float64Array {
   for (let round = 0; round < ROUNDS; round++) {
     const demand = new Float64Array(slots.length);
     for (const job of jobs) for (const t of place(job, prices, 0).days) demand[t]++;
-    const step = FIRST_STEP / (1 + round / 8);
+    const step = FIRST_STEP / (1 + round / STEP_HALVES_AFTER);
     for (let t = 0; t < prices.length; t++) {
       const excess = Math.min(1, demand[t] / Math.max(1, slots[t]) - 1);
       prices[t] = Math.max(1, prices[t] * Math.exp(step * excess));
@@ -101,10 +109,12 @@ function extraSaved(job: Job, chosen: number): Float64Array {
   return extra;
 }
 
-function sumExtra({ shares, again }: Job, chosen: number): Float64Array {
+function sumExtra({ sameDays, again }: Job, chosen: number): Float64Array {
   const extra = new Float64Array(SCHEDULE_DAYS);
-  for (const { open, criticality, first } of shares) {
-    /** The chosen day before `t` on which this share is open, and the next one; -1 for none. */
+  for (const { open, criticality, first } of sameDays) {
+    /** What day `t` saves when the job was last done on day `last`; -1 when never. */
+    const saved = (last: number, t: number) => (last < 0 ? first[t] : again ? criticality * again[last][t] : 0);
+    /** The chosen day before `t` on which these deployments are open, and the next one; -1 for none. */
     let before = -1;
     let after = nextChosen(open, chosen, 0);
     for (let t = 0; t < SCHEDULE_DAYS; t++) {
@@ -114,11 +124,8 @@ function sumExtra({ shares, again }: Job, chosen: number): Float64Array {
         after = nextChosen(open, chosen, t + 1);
         continue;
       }
-      extra[t] += before < 0 ? first[t] : again ? criticality * again[before][t] : 0;
-      if (after >= 0) {
-        extra[t] += (again ? criticality * again[t][after] : 0)
-          - (before < 0 ? first[after] : again ? criticality * again[before][after] : 0);
-      }
+      extra[t] += saved(before, t);
+      if (after >= 0) extra[t] += saved(t, after) - saved(before, after);
     }
   }
   return extra;
