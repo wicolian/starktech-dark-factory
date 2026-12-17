@@ -1,0 +1,190 @@
+/* Type: 13 notes, 15 text, 20 headings, 28 page title, 44 counts. Spacing in steps of 4 px. */
+:root {
+  --ground: #fbfbf9;
+  --raised: #ffffff;
+  --text: #1c1e21;
+  --quiet: #5a6068;
+  --line: #d9dbd6;
+  --control: #80868e;
+  --action: #1d4f91;
+  --on-action: #ffffff;
+  --exploited: #b3261e;
+  --on-exploited: #ffffff;
+  --overdue: #8a4b00;
+  --radius: 6px;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --ground: #15171a;
+    --raised: #1d2024;
+    --text: #eceef0;
+    --quiet: #a6adb5;
+    --line: #34383e;
+    --control: #7d848d;
+    --action: #9cc3f5;
+    --on-action: #10233b;
+    --exploited: #ff9d94;
+    --on-exploited: #3b0a07;
+    --overdue: #f2b35e;
+  }
+}
+
+* { box-sizing: border-box; }
+
+[hidden] { display: none !important; }
+
+body {
+  margin: 0;
+  background: var(--ground);
+  color: var(--text);
+  font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+}
+
+h1, h2, p, dl, dd { margin: 0; }
+h1 { font-size: 28px; line-height: 1.2; font-weight: 650; }
+h2 { font-size: 20px; line-height: 1.3; font-weight: 650; }
+
+/* Controls */
+
+button, input, select {
+  height: 40px;
+  padding: 0 12px;
+  border: 1px solid var(--control);
+  border-radius: var(--radius);
+  background: var(--raised);
+  color: var(--text);
+  font: inherit;
+}
+
+button { font-weight: 600; cursor: pointer; white-space: nowrap; }
+button:hover { border-color: var(--text); }
+.primary { border-color: var(--action); background: var(--action); color: var(--on-action); }
+:focus-visible { outline: 3px solid var(--action); outline-offset: 2px; }
+[aria-invalid="true"] { border-color: var(--exploited); }
+
+/* Frame */
+
+.bar, main { max-width: 1120px; margin: 0 auto; padding: 16px 24px; }
+.bar { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.brand { font-size: 20px; font-weight: 650; }
+.token { display: flex; align-items: center; gap: 8px; }
+/* A text field by the requirements; the token is still not for onlookers. */
+.token input { width: 240px; min-width: 0; -webkit-text-security: disc; }
+.welcome { max-width: 600px; padding: 48px 0 16px; }
+.welcome p { margin-top: 12px; color: var(--quiet); }
+.progress { min-height: 24px; margin-bottom: 8px; color: var(--quiet); }
+.notice {
+  padding: 12px 16px;
+  border-left: 4px solid var(--exploited);
+  background: var(--raised);
+}
+.title { display: flex; align-items: center; justify-content: space-between; gap: 12px 16px; flex-wrap: wrap; }
+.filter { display: flex; align-items: center; gap: 8px; }
+
+/* Values that newer ones are about to replace. */
+.old { opacity: 0.5; }
+
+/* Summary */
+
+.summary {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr 1.4fr;
+  margin: 16px 0 40px;
+  border-top: 2px solid var(--text);
+  border-bottom: 1px solid var(--line);
+}
+.figure { padding: 12px 24px 16px 0; }
+.figure + .figure { padding-left: 24px; border-left: 1px solid var(--line); }
+.figure dt { font-weight: 600; }
+.number {
+  font-size: 44px;
+  line-height: 1.15;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.note { font-size: 13px; color: var(--quiet); }
+.number + .note { margin-top: 16px; }
+.change { margin-top: 4px; font-size: 13px; font-weight: 600; }
+.share { height: 4px; margin: 4px 0 8px; background: var(--line); }
+.share span { display: block; height: 100%; background: currentColor; }
+.figure.exploited .number, .exploited .share { color: var(--exploited); }
+.figure.overdue .number, .overdue .share { color: var(--overdue); }
+
+/* Exposures */
+
+.extent { margin: 4px 0 12px; color: var(--quiet); }
+table { width: 100%; border-collapse: collapse; }
+th {
+  padding: 8px 16px 8px 0;
+  border-bottom: 1px solid var(--control);
+  font-size: 13px;
+  text-align: left;
+  color: var(--quiet);
+}
+td {
+  padding: 8px 16px 8px 0;
+  border-bottom: 1px solid var(--line);
+  vertical-align: baseline;
+  overflow-wrap: anywhere;
+}
+th:nth-child(2) { width: 27%; }
+th:nth-child(3) { width: 20%; }
+th:nth-child(4) { width: 16%; }
+th:nth-child(5) { width: 17%; }
+th:last-child, td:last-child { padding-right: 0; }
+.due { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.package { font-weight: 600; }
+.via { display: block; }
+.left, .late { margin-left: 4px; }
+.left { color: var(--quiet); }
+.late { color: var(--overdue); font-weight: 600; }
+.state {
+  display: inline-block;
+  min-width: 76px;
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  font-size: 13px;
+  line-height: 22px;
+  font-weight: 600;
+  text-align: center;
+  white-space: nowrap;
+}
+.state.exploited { background: var(--exploited); color: var(--on-exploited); }
+.state.overdue { border-color: var(--overdue); color: var(--overdue); }
+.state.open { border-color: var(--line); color: var(--quiet); }
+.empty { padding: 24px 0; border-top: 1px solid var(--line); }
+.empty button { margin-top: 12px; }
+
+@media (max-width: 720px) {
+  .bar, main { padding: 12px 16px; }
+  .bar { flex-direction: column; align-items: stretch; gap: 8px; }
+  .token { flex-wrap: wrap; }
+  .token label { width: 100%; font-size: 13px; }
+  .token input { flex: 1; }
+  .welcome { padding-top: 24px; }
+  .summary { grid-template-columns: 1fr 1fr; margin-bottom: 32px; }
+  .figure { padding: 12px 12px 12px 0; }
+  .figure + .figure { padding-left: 12px; }
+  .figure:nth-child(odd) { padding-left: 0; border-left: 0; }
+  .figure:nth-child(n + 3) { border-top: 1px solid var(--line); }
+  .number { font-size: 28px; }
+
+  /* Each exposure becomes a block: state and due day, package, version, then where it is. */
+  thead { display: none; }
+  table, tbody { display: block; }
+  table { border-top: 1px solid var(--line); }
+  tr {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 4px 12px;
+    padding: 12px 0;
+    border-bottom: 1px solid var(--line);
+  }
+  td { grid-column: 1 / -1; padding: 0; border: 0; }
+  td:first-child { grid-area: 1 / 1; }
+  td.due { grid-area: 1 / 2; white-space: normal; }
+  td[data-label]::before { content: attr(data-label) " "; color: var(--quiet); }
+}
