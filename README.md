@@ -35,5 +35,5 @@ which module does it, so start there to read the code.
 | The checks that work for any problem | `factory/checks/` |
 | The probes for this problem, and how to run them | `checks/README.md` |
 
-To trace a piece of code to its reason, take the requirement number from the commit, the feature
-map or a test, and look it up in `NOTES.md`.
+To trace a piece of code to its reason, find its module in the requirement table in `NOTES.md`. The
+decisions below that table explain how unclear points were read.

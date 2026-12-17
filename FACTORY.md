@@ -39,7 +39,7 @@ check also needs Playwright with Chromium.
    dangerous commands, questions to a person and long waits, but it is not a sandbox. Use a machine
    and account where that is acceptable.
 6. **Replace the score runner** if your task has a score. `factory/checks/estimate.py` is written for
-   this track's simulator. `container_check.sh` defaults to 2 CPUs, 3 GiB, 60 s to start and 1 s per
+   this track's simulator, and `gate.sh --latency` uses it too. `container_check.sh` defaults to 2 CPUs, 3 GiB, 60 s to start and 1 s per
    answer; change these to your limits. The other checks need no change.
 7. **Start the stage** with one message to the lead that says where the requirements are.
 
@@ -73,7 +73,7 @@ it the next message. Without this rule, two seats can wait for each other with n
 | The code passes the examples but misses the text | Probes written from the requirements, and a table where each sentence names its proof |
 | The probes are too weak | The judge plants faults in a scratch copy, and the probes must catch each one |
 | It works on the author's machine only | `gate.sh`: fresh clone, clean build, no network, the stated limits |
-| An answer is lost in a crash | Hard kill and restart, then every read is compared |
+| An answer is lost in a crash | Hard kill and restart, then a recorded set of reads is compared |
 | It is too slow on a smaller machine | Full data volume on one CPU, with a target five times stricter than the limit |
 | A better score comes from lucky cases | Separate cases for tuning, for confirmation and for the judge |
 | One seat's view goes untested | A second seat challenges the decision logic from the text before reading it |
