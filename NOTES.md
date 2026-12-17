@@ -2,6 +2,25 @@
 
 Written by the band during the run. The lead owns the ledger; any seat may add a decision.
 
+## Requirement ledger: stage 4
+
+R1 to R47 stay in force, with the changes below. Section names are those of the stage 4 requirements.
+
+| # | Requirement (short) | Section | Owner module |
+|---|---|---|---|
+| R48 | POST /advisories/{id}/amendments: feed, `day` and at least one of `ranges`, `severity`; new values from then on; idempotent; 409 withdrawn | Amendments and withdrawals | wire, packages |
+| R49 | POST /advisories/{id}/withdrawal: feed, `day` only; exposes nothing from then on; idempotent; amending, withdrawing or flagging it later is 409 withdrawn | Amendments and withdrawals | wire, packages |
+| R50 | Every advisory record shows current `ranges` and `severity`, `amended_day` and `withdrawn_day`, each a day or null | Amendments and withdrawals | views |
+| R51 | Flag with `since` from 0 to its `day`, else 422; before `published_day` 409 before_publication; `exploited_day` is `since`, else `day` | Exploits found late | wire, packages |
+| R52 | Exposures by moment: requests in order of `day`, then acceptance; `opened_day` is the day of the first moment; `fix_by` follows the severity on the day read; the past is shown as known now | Exposures over time | exposures, views |
+| R53 | A scan's `day` up to 14 below the highest accepted day, lower is 409 stale_time; it changes what runs only until the later scan; `last_scan_day` is the highest scan day; every other request keeps the old rule | Late scans | state, exposures |
+| R54 | `known` with `as_of` on GET /exposures and GET /summary: `as_of` to the highest accepted day, else 422, also without `as_of`, after `as_of`; shows what the requests accepted before the first one dated after `known` say | Reading what was known | state, http |
+| R55 | POST /acceptances: team (own) or ops, `until` >= `day`, 404 deployment, 409 not_exposed, 201, idempotent | Accepted risk | wire, acceptances |
+| R56 | `accepted_until` on every exposure; an accepted exposure is not overdue, weighs 0 and does not count for rule 4 on the plan's day | Accepted risk | views, planner |
+| R57 | An upgrade of a plan may fail: the deployment runs what its scans say, and a later plan may ask again | Upgrades that fail | planner |
+| R58 | Import of a stage 3 export: goes on, old answers repeat as they were; then a scan below the document's highest day is 409 stale_time and `known` below it is 422 | Upgrades | transfer, replay |
+| R59 | Planned quarters lose less than the stage 4 starting policy on every quarter, in each of the four profiles of the sample quarters | A starting policy | planner |
+
 ## Requirement ledger: stage 3
 
 R1 to R38 stay in force, with the changes below. Section names are those of the stage 3 requirements.
@@ -71,6 +90,19 @@ R1 to R27 stay in force with "package" read as "package in its ecosystem". Secti
 ## Decisions
 
 Each line: time, seat, decision, reason, commit.
+
+Stage 4:
+
+- 23:05 lead: the body of an amendment, a withdrawal, a flag with `since` and an acceptance follows section 4 as before: null, a wrong type, an unknown field or a missing one is 422. Version bounds of an amendment follow the advisory's own ecosystem; its id in the path is looked up first.
+- 23:05 lead: a flag is checked in the order withdrawn, already_exploited, before_publication. The text gives no order between them; what holds for the advisory as a whole comes before what depends on the body.
+- 23:05 lead: an unknown or foreign `deployment_id` in POST /acceptances is a state check like in POST /freezes: after 422, the repeated key and stale_time, and before not_exposed.
+- 23:05 lead: an acceptance belongs to the deployment and the advisory, not to one exposure: it still covers an exposure that closes and opens again before `until`. A second acceptance of the same pair is a new 201, and `accepted_until` is the highest that covers the day.
+- 23:05 lead: an accepted exposure still counts in `open_exposures` and, when exploited, in `exploited_open`. The text takes it out of `overdue` and `risk` only.
+- 23:05 lead: scans and changes answer with the deployment as it is now, also when the scan was dated earlier and changed only the past.
+- 23:05 lead: an exposure is followed through every moment, not only through ends of days: one that closes and opens again on one day has that day as its `opened_day`.
+- 23:05 lead: `known` is cut by order of acceptance. Any accepted request with a later `day` makes the cut, also a plan or a token. After the cut only two kinds of request can say something about a day up to `known`: late scans and flags with `since`. Everything else is dated after `known`.
+- 23:05 lead: the highest day of an imported stage 1, 2 or 3 document is the lowest day for late scans and for `known`. It is part of the state like the lowest `as_of`: it survives a restart, an export and the next import, and a reset lifts it.
+- 23:05 lead: a late scan may name any version released by the time it arrives, whatever the release's `day`: section 8 asks only that it has been released.
 
 Stage 3:
 
