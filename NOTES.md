@@ -188,14 +188,14 @@ Work for later.
 
 ## Open gaps
 
-What is known and not closed in the four stages. Stage 4 was accepted at dfd412c, which has the planner of 9a85dd9.
+What is known and not closed in the four stages. Stage 4 was accepted at dfd412c, which has the planner of 9a85dd9; its scores and figures are in "Stage 4 verdict".
 
 **Answers and operation**
 
 | Gap | Stage | Evidence | Who would notice | To close it |
 |---|---|---|---|---|
-| An import blocks every other request while it runs | all | 6.9 s on the builder's stage 4 fleet, one CPU, 64bcb2c, `stress.ts --scans 300`; the limit for the import itself is 10 s | Anyone who reads during an import: the answer comes after it, so later than 1 s | Replay the document in slices between requests, or in a worker thread |
-| Memory during an import: old and new state side by side | 4 | Peak 1.86 GiB of 3 on the builder's fleet (64bcb2c), 1.40 and 1.22 GiB on the judge's two (9a85dd9); goal 1.6 | Whoever runs it with less than 2 GiB | Drop the old state first, which gives up that a refused document changes nothing, or a smaller form of the history |
+| An import blocks every other request while it runs | all | On one CPU 6.9 s on the builder's stage 4 fleet (64bcb2c, `stress.ts --scans 300`), 4.2 s on the judge's ordinary one (dfd412c); the limit for the import itself is 10 s | Anyone who reads during an import: the answer comes after it, so later than 1 s | Replay the document in slices between requests, or in a worker thread |
+| Memory during an import: old and new state side by side | 4 | Peak 1.86 GiB of 3 on the builder's fleet (64bcb2c), 1.40 and 1.22 GiB on the judge's two (dfd412c); goal 1.6 | Whoever runs it with less than 2 GiB | Drop the old state first, which gives up that a refused document changes nothing, or a smaller form of the history |
 | An acknowledged write survives a killed process or container, not a power cut | all | `journal.ts` syncs snapshots, not each record; by decision (19:59 designer) | An operator whose machine loses power: the last writes may be missing | One `fsync` for all writes that wait, and a new measurement of the answer times |
 | New connections freeze for 1 to 6 s on a Mac outside a container | 4 | 66 connections waited 3.9 to 5.9 s to connect; none of four container runs had a freeze | Who runs `stress.ts` against a service started directly on a Mac | Nothing in the service. Measure in a container. That closed connections pile up in macOS is likely, not tested |
 | The dashboard shows the first 50 exposures and cannot turn the page | 2 to 4 | `FEATURES.md`, "More than 50 exposures" | A person in operations with a long list; the filter by ecosystem narrows it | A button that reads on with `after` |
@@ -205,7 +205,7 @@ What is known and not closed in the four stages. Stage 4 was accepted at dfd412c
 
 | Gap | Stage | Evidence | Who would notice | To close it |
 |---|---|---|---|---|
-| p99 of `/plans` over the goal of 200 ms at full volume on one CPU; no plan over 500 ms | 3, 4 | Builder's fleet: 276 ms, slowest 281 (041e436); 297 ms, slowest 333 (64bcb2c). Judge's stage 4 fleets, p99: 182 ms ordinary, 190 ms hard (9a85dd9, quiet machine); 193 and 231 ms for 3f9cf90 on a busier one | Nobody at the 1 s limit of the requirements; a slower machine has less room | See "Speed still to win" below |
+| On the builder's fleet, p99 of `/plans` misses the goal of 200 ms at full volume on one CPU | 3, 4 | 276 ms, slowest 281 (041e436); 297 ms, slowest 333 (64bcb2c). Not measured again on one CPU with the planner of dfd412c; outside a container that planner is about as fast there as 3f9cf90 (p99 120 against 127 ms, optimizer). Judge's two fleets meet the goal on dfd412c: 182 and 190 ms, slowest 195 | Nobody at the 1 s limit of the requirements; a slower machine has less room | See "Speed still to win" below |
 | The bound on the plan search: where it is reached, a slot may stay unused although a set exists | 3, 4 | Reached in 3 of 18 plans on made-up fleets whose 300 deployments all run different releases (slowest plan 1.0 s on a busy laptop, 0.8 s before), in none of 180 on each of three full-volume fleets. Measured in stage 3 (7dd967c), not again in stage 4 | A fleet with no two deployments alike and tightly linked packages. That was only tried on made-up data, so how near a real fleet comes is unknown | A search that shares work between deployments that are similar, not only equal |
 | The bound on the search also changed the choice on the builder's fleet | 3 | Other upgrades than e5f609c on 38 of 180 days; 1,086 instead of 1,478 shared upgrades on day 0, with equal slots. The tuning quarters score the same | Unknown: the loss on that fleet was not measured | Play the fleet as a quarter with both planners |
 
@@ -215,7 +215,7 @@ What is known and not closed in the four stages. Stage 4 was accepted at dfd412c
 |---|---|---|---|---|
 | 0.5 points, because every upgrade had to close an exposure | 2 | 60.3 against 60.8 for 0bad61f, seeds 9301 to 9316; lower on 13 of 16 | The score of stage 2 only. Stage 3 lifted the rule | Nothing: stage 2 is frozen |
 | Sets of more than 5 upgrades are not looked at | 4 | Up to 10 gave +0.26 ± 0.08 points over 97 pairs, nearly all of it from 3 of 12 seeds | Deployments that need 5 to 8 upgrades for one exploited advisory | A search outward from the package to fix, instead of by size |
-| When every team goes silent, or the only one, the planner cannot tell a silent scanner from a stop of all teams | 4 | Comment in `carried-out.ts` (737f8b1). It takes the upgrades for done for up to two weeks and asks for others first. `node checks/stage-4/calibration.ts stage-4`: with the scanner silent for 4 days all rows are within 15 points | Operations, if all teams really stop: the same upgrades are asked for late | Nothing in the API tells the two apart; a signal that the scanner is alive would |
+| When every team goes silent, or the only one, the planner cannot tell a silent scanner from a stop of all teams | 4 | Comment in `carried-out.ts` (737f8b1). It takes the upgrades for done for up to two weeks and asks for others first. `node checks/stage-4/calibration.ts stage-4`: all 20 rows pass. After 20 silent days its bar covers only the belief about the teams | Operations, if all teams really stop: the same upgrades are asked for late | Nothing in the API tells the two apart; a signal that the scanner is alive would |
 | A stop of only part of a team is seldom found | 4 | Comment on `SHOWN_THOUGH_STOPPED`: one upgrade shown speaks against a stop | A team of which some deployments stand still: its slots go on being used | Judge by deployment as well as by team |
 | Learning from the record without its two faults costs 0.30 points in `standard` | 4 | 9a85dd9 against 3f9cf90: −0.30 ± 0.09 there, −0.05 ± 0.04 over all 192 pairs; where it is off, it expects too few upgrades to be done (61 against 79 in one made-up history) | The score of `standard` quarters | Leave a plan out of the count, instead of taking it for failed, in more of the cases a scan cannot decide |
 | Packages that few deployments run, and exposures open 14 days or more, were not looked at on their own | 3, 4 | 42% of the gap to the planner that knows the future was on such old exposures in stage 2; not tested since | The loss, by an unknown amount | One played comparison for each |
@@ -225,7 +225,7 @@ What is known and not closed in the four stages. Stage 4 was accepted at dfd412c
 
 | Gap | Stage | Evidence | Who would notice | To close it |
 |---|---|---|---|---|
-| 82 older planted faults were not planted again on the accepted commit | 3 | "Stage 3 verdict"; they were caught on earlier commits | Who relies on the probes after a change to stage 3 | Run `checks/stage-3/faults.py` on 041e436 |
+| 82 older planted faults were not planted again on the accepted commit | 3 | "Stage 3 verdict"; they were caught on earlier commits. In stage 4 all 140 of the list were caught on the accepted tree | Who relies on the probes after a change to stage 3 | Run `checks/stage-3/faults.py` on 041e436 |
 | `history.ts` holds `Timeline`, while "history" elsewhere means the lines of the journal; and `accept` must follow every `commit`, which only its caller `writes.ts` sees to | 4 | The builder's read of stage 3, items 4 and 7 | The next developer | Rename the file; let `Fleet` call `accept` itself |
 
 ### Speed still to win
@@ -236,7 +236,7 @@ Profile of the ten slowest plans on the builder's fleet, 3f9cf90, shares of the 
 2. **Prices of the coming days, 23%:** `slotPrices` in `schedule.ts`, mostly `sumExtra`.
 3. **What each day saves, 14%:** `bySameDays` with `savedByDay` in `candidates.ts`.
 
-- **The reserve: branch `planner-faster`.** Five small changes in four files, the same 360 of 360 plans on two full fleets. It saves 7% on the builder's fleet (10% on the first ten plans) and 0% on the stage 3 fleet (3%). Too little for a new check, so it is not in the candidate; the lead takes it only if the final commit misses the judge's bar on the ordinary fleet, 220 ms at p99.
+- **The reserve: branch `planner-faster`.** Five small changes in four files, the same 360 of 360 plans on two full fleets. It saves 7% on the builder's fleet (10% on the first ten plans) and 0% on the stage 3 fleet (3%). Too little for a new check, so it is not in the accepted commit, which met the judge's bar without it.
 - **Tried without a measurable gain:** a warm-up with plan history and accepted risks, and 32 or 64 MB for short-lived objects.
 - **Where more could be:** the same plan takes about 110 ms when repeated and up to about 200 ms the first time, so much of a slow plan is probably Node still compiling.
 
