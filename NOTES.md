@@ -2,6 +2,22 @@
 
 Written by the band during the run. The lead owns the ledger; any seat may add a decision.
 
+## Requirement ledger: stage 3
+
+R1 to R38 stay in force, with the changes below. Section names are those of the stage 3 requirements.
+
+| # | Requirement (short) | Section | Owner module |
+|---|---|---|---|
+| R39 | `requires` on a release: at most 10, another package of the same ecosystem, each at most once, a range as in section 3 in that ecosystem's order; shown on every release record, `[]` when none; the package named need not exist | Requirements | wire, state |
+| R40 | `via` on every exposure: the top-level packages that reach the exposed package over requirements between packages that run; names in order, no repeats, `[]` when none (a circle) | Top-level packages | via, state |
+| R41 | Rule 3: after a deployment's upgrades are carried out together, every requirement of and on an upgraded package holds; a required package that does not run is a requirement that does not hold | Plans | planner |
+| R42 | Rule 4: fewer than `slots` slots only when no set of upgrades of one deployment that may join the plan together would close an open exposure | Plans | planner |
+| R43 | `as_of` on GET /exposures and GET /summary: 0 to the highest accepted day, else 422, after `limit` and `after`; the fleet at the end of that day: exposures, version, via, exploited, overdue, weights and criticality of that day | Reading the past | history, state, http |
+| R44 | `as_of` on GET /deployments/{id}: criticality, windows, packages and last_scan_day of that day | Reading the past | history, state, http |
+| R45 | Import of a stage 2 export: releases require nothing, the quarter goes on, old answers repeat as they were; from then on `as_of` below the highest day of the document is 422 | Upgrades | transfer, service |
+| R46 | The stage 3 starting policy: single upgrades in repeated walks, then the first exposure a set closes, with the fewest upgrades | A starting policy | planner |
+| R47 | Planned quarters lose less than the stage 3 starting policy on every quarter, in each profile of the sample quarters | A starting policy | planner |
+
 ## Requirement ledger: stage 2
 
 R1 to R27 stay in force with "package" read as "package in its ecosystem". Section names are those of the stage 2 requirements.
@@ -55,6 +71,16 @@ R1 to R27 stay in force with "package" read as "package in its ecosystem". Secti
 ## Decisions
 
 Each line: time, seat, decision, reason, commit.
+
+Stage 3:
+
+- 21:22 lead: `requires` follows the body rules of section 4: null, a wrong type, an unknown or missing field, more than 10 entries, the release's own package or a package named twice are 422.
+- 21:22 lead: a requirement counts for `via` as soon as both packages run, also when its range does not hold: "requires" and "holds" are two definitions in the text.
+- 21:22 lead: rule 3 looks only at requirements of or on an upgraded package. One that is broken already between two packages that stay does not block other upgrades of the deployment.
+- 21:22 lead: `as_of` is checked after `limit` and `after` and before an unknown `deployment_id` in the query, as the other query values are. On GET /deployments/{id} the id in the path comes first (section 4).
+- 21:22 lead: the lowest `as_of` after taking over a stage 2 or stage 1 document is part of the state: it survives a restart, an export and the next import, and a reset sets it back to 0.
+- 21:22 lead: the stage 2 rule "every upgrade closes an exposure" is lifted. It was a choice for readers of the plan, not a requirement, and cost 0.5 points. A set now brings upgrades that close nothing by themselves anyway. An upgrade that closes nothing may join when it takes no slot of its own and lowers the expected loss.
+- 21:22 lead: requirements reach the planner as intervals of release positions (`from <= i < until`), because the releases inside a range are neighbours in version order. The planner then compares integers, never version text.
 
 Stage 2:
 

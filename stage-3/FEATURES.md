@@ -3,6 +3,7 @@
 | What a user can do | Module | Owner |
 |---|---|---|
 | Compare versions and test ranges in each ecosystem | `src/versions/` (one file per ecosystem, `index.ts`) | designer |
+| Know which top-level packages bring a vulnerable one in | `src/via.ts` | designer |
 | See the fleet, filter it and refresh it in the browser | `src/dashboard/` | designer |
 | Get a clear refusal for a malformed request | `src/wire.ts`, `src/errors.ts` | builder |
 | Rely on every answer after a crash | `src/journal.ts` | builder |
@@ -10,11 +11,13 @@
 | Sign in as feed, scanner, team or ops; replace tokens | `src/auth.ts` | builder |
 | Publish releases and advisories, flag exploits, yank releases, report scans, change and freeze deployments | `src/state.ts` | builder |
 | Read deployments, advisories, exposures (also by ecosystem) and the summary | `src/state.ts` | builder |
+| Read the fleet as it stood on an earlier day | `src/history.ts` | builder |
 | Have each write checked, recorded and applied as one step | `src/service.ts` | builder |
 | Retry safely | `src/idempotency.ts` | builder |
-| Move the state to another instance, or take over a stage 1 service | `src/transfer.ts` | builder |
+| Move the state to another instance, or take over a stage 1 or stage 2 service | `src/transfer.ts` | builder |
 | Reach all of it over HTTP | `src/http.ts`, `src/server.ts` | builder |
 | Get the day's patch plan, with shared slots, yanks and freezes | `src/planner/` | optimizer |
+| Get only upgrades that keep every requirement of the deployment working, also as a set | `src/planner/sets.ts`, `src/planner/baseline.ts` | designer |
 
 Requests flow: `http` reads the token and path, `wire` validates the body, `idempotency` finds
 repeats, `state` applies the change, `journal` makes it durable, then the answer is sent.
