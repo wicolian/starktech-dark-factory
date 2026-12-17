@@ -33,17 +33,42 @@ export interface Query {
 }
 
 /** Whether every requirement of and on the moved packages holds after the moves. */
-export function allowed(input: PlannerInput, deployment: number, moves: Moves): boolean {
-  const after = new Map(input.deployments[deployment].runs.map(({ pkg, release }) => [pkg, release]));
-  for (const [pkg, release] of moves) after.set(pkg, release);
-  for (const [pkg, release] of after) {
-    for (const { pkg: required, from, until } of input.packages[pkg].releases[release].requires) {
-      if (!moves.has(pkg) && !moves.has(required)) continue;
-      const runs = after.get(required);
-      if (runs === undefined || runs < from || runs >= until) return false;
+export function allowed({ packages, deployments }: PlannerInput, deployment: number, moves: Moves): boolean {
+  const { runs } = deployments[deployment];
+  const running = kept(runsOf, runs, () => new Map(runs.map(({ pkg, release }) => [pkg, release])));
+  const requiring = kept(requiringOf, packages, () => requiringPackages(packages));
+  for (const [pkg, release] of moves) {
+    for (const { pkg: required, from, until } of packages[pkg].releases[release].requires) {
+      const beside = moves.get(required) ?? running.get(required);
+      if (beside === undefined || beside < from || beside >= until) return false;
+    }
+    for (const other of requiring[pkg]) {
+      const stays = moves.has(other) ? undefined : running.get(other);
+      if (stays === undefined) continue;
+      for (const { pkg: required, from, until } of packages[other].releases[stays].requires) {
+        if (required === pkg && (release < from || release >= until)) return false;
+      }
     }
   }
   return true;
+}
+
+const runsOf = new WeakMap<PlannerInput['deployments'][number]['runs'], Map<number, number>>();
+const requiringOf = new WeakMap<PlannerInput['packages'], number[][]>();
+
+function kept<K extends WeakKey, V>(known: WeakMap<K, V>, key: K, make: () => V): V {
+  let value = known.get(key);
+  if (value === undefined) known.set(key, (value = make()));
+  return value;
+}
+
+/** For each package, those with a release that requires it. */
+function requiringPackages(packages: PlannerInput['packages']): number[][] {
+  const requiring = packages.map(() => new Set<number>());
+  packages.forEach(({ releases }, pkg) => {
+    for (const { requires } of releases) for (const { pkg: required } of requires) if (required >= 0) requiring[required].add(pkg);
+  });
+  return requiring.map((others) => [...others]);
 }
 
 /** One of the first `joiningSets`: fewest upgrades, then the earliest target. Null when no set may join. */
@@ -213,7 +238,10 @@ function* search({ input, deployment, planned, pkg, targets, free, newSlot, step
     return cost;
   };
   // Without a free slot most releases go at once, before the targets are tried one by one.
-  const affordable = targets.filter((release) => costOf(wanted, release) <= free);
+  const { current, offset } = fleet.packages[wanted];
+  const affordable = targets.filter(
+    (release) => release > current && has(start.possible, offset, release) && costOf(wanted, release) <= free,
+  );
   const before = { possible: start.possible.slice(), decided: start.decided };
   if (affordable.length === 0 || !settle(fleet, before, free, costOf)) return;
   const starts = affordable
