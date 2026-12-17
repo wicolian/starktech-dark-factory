@@ -35,9 +35,9 @@
 | C33 | Plans | Rule 3 of §1 gains a third sentence, and rule 4 is replaced: | probes.py rule_3_cases, plan_fleets3, fuzz3; on the full-volume fleet fullrules.py |
 | C34 | Plans | … After a deployment's upgrades in a plan are carried out together, every requirement of | probes.py rule_3_cases, plan_fleets3, fuzz3; on the full-volume fleet fullrules.py |
 | C35 | Plans | an upgraded package holds, and so does every requirement on an upgraded package. | probes.py rule_3_cases, plan_fleets3, fuzz3; on the full-volume fleet fullrules.py |
-| C36 | Plans | A plan's upgrades take fewer than `slots` slots only when no set of upgrades of one | probes.py example, rule_3_cases, plan_fleets3, tight_sets (exact search in model3.py), warm_plans3; on the full-volume fleet fullrules.py |
-| C37 | Plans | deployment, which rule 3 allows to be added to the plan together, would close an open | probes.py example, rule_3_cases, plan_fleets3, tight_sets (exact search in model3.py), warm_plans3; on the full-volume fleet fullrules.py |
-| C38 | Plans | exposure. | probes.py example, rule_3_cases, plan_fleets3, tight_sets (exact search in model3.py), warm_plans3; on the full-volume fleet fullrules.py |
+| C36 | Plans | A plan's upgrades take fewer than `slots` slots only when no set of upgrades of one | probes.py example, rule_3_cases, plan_fleets3, tight_sets, no_set, longer_on_taken (exact search in model3.py), warm_plans3; on the full-volume fleet fullrules.py |
+| C37 | Plans | deployment, which rule 3 allows to be added to the plan together, would close an open | probes.py example, rule_3_cases, plan_fleets3, tight_sets, no_set, longer_on_taken (exact search in model3.py), warm_plans3; on the full-volume fleet fullrules.py |
+| C38 | Plans | exposure. | probes.py example, rule_3_cases, plan_fleets3, tight_sets, no_set, longer_on_taken (exact search in model3.py), warm_plans3; on the full-volume fleet fullrules.py |
 | C39 | Plans | A deployment's upgrades on one day are carried out at the same time. | probes.py plan_fleets3 (all upgrades of a day reported by one scan) |
 | C40 | Plans | For example, a deployment runs `libz`, `api` and `worker` at `1.0.0`. | probes.py example, in every ecosystem |
 | C41 | Plans | Both clients require | probes.py example, in every ecosystem |

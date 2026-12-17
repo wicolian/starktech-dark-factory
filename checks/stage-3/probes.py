@@ -303,6 +303,54 @@ def tight_sets():
     if slow: raise Fail("section 2, per-request timeout 1 s: POST /plans took\n      " + "\n      ".join(slow))
 
 
+def maze(e, pairs, ring, last):
+    """p00 needs a chain of pairs, then a ring. Of two that stand side by side in a pair or the ring one has to be low and one high:
+    a ring of odd length has no answer, though every single requirement can be met, and every pair doubles the ways to find that out.
+    The packages of the ring have `last` versions, so a search that takes the smallest choice first comes to them last."""
+    v = lambda i: f"1.{i}.0" if e == "wren" else f"1.{i}"; out = []
+    def part(name, others, top, *more):
+        half = top // 2; out.append((name, v(0), []))
+        for i in range(1, top + 1): out.append((name, v(i), [{"package": o, "range": {"introduced": v(half + 1), "fixed": v(top + 1)} if i <= half else {"introduced": v(1), "fixed": v(half + 1)}} for o in others] + [{"package": o, "range": {"introduced": v(1), "fixed": None}} for o in more]))
+    heads = [f"a{i:02}" for i in range(pairs)] + ["z0"]; out += [("p00", v(0), []), ("p00", v(1), [{"package": heads[0], "range": {"introduced": v(1), "fixed": None}}])]
+    for i in range(pairs): part(f"a{i:02}", [f"b{i:02}"], 2, heads[i + 1]); part(f"b{i:02}", [f"a{i:02}"], 2)
+    for i in range(ring): part(f"z{i}", sorted({f"z{(i + 1) % ring}", f"z{(i - 1) % ring}"}), last)
+    return v, out
+
+
+@probe("section 2 (1 s per request) and Plans, rule 4: every single requirement can be met, all of them together cannot; and the same with one answer deep down")
+def no_set():
+    slow = []
+    for e, pairs, ring, slots in (("wren", 2, 3, 1000), ("wren", 8, 4, 1000), ("heron", 11, 4, 60), ("wren", 12, 3, 1000), ("crane", 11, 5, 1000), ("heron", 12, 3, 29)):
+        v, rels = maze(e, pairs, ring, 10); reset(fleet(5)); names = sorted({p for p, _, _ in rels})
+        for p, x, rs in sorted(rels, key=lambda r: r[1]): rel(e, p, x, rs)
+        ok(adv("A", e, "p00", (None, v(1)), sev=50), 201, "setup")
+        for d in range(1, 6): ok(scan(f"d{d}", [(e, p, v(0)) for p in names]), 200, "setup")
+        what = f"{e}, {len(names)} packages: {pairs} pairs and a ring of {ring}, {slots} slots"; t = time.monotonic()
+        try: got = call("POST", "/plans", OPS, {"day": 0, "slots": slots}, timeout=10)
+        except OSError: raise Fail("section 2, per-request timeout 1 s: POST /plans took\n      " + "\n      ".join([*slow, f"{what}: no answer after 10 s; the shapes after it were not tried"]))
+        took = time.monotonic() - t; ups = ok(got, 201, "POST /plans")["plan"]["upgrades"]
+        if took >= 1: slow.append(f"{what}: {took:.1f} s")
+        eq(sorted({u["deployment_id"] for u in ups}), [] if ring % 2 else [f"d{i}" for i in range(1, 6)], f"Plans, rules 3 and 4: {what}: deployments that get a set")
+    if slow: raise Fail("section 2, per-request timeout 1 s: POST /plans took\n      " + "\n      ".join(slow))
+
+
+@probe("Plans, rule 4 with 2 to 4 slots: the short set has no slot left, a longer one on slots the plan takes already fits")
+def longer_on_taken():
+    for e in ("wren", "heron", "crane"):
+        for n in (2, 3):
+            s = scene(); v = lambda i: f"1.{i}.0" if e == "wren" else f"1.{i}"; team = ["x", "y", "z"][:n]
+            s.reset(world(deployments=[{"deployment_id": f"d{i}", "team_id": "t1", "criticality": 1 if i == 9 else 5, "windows": list(range(7))} for i in (1, 2, 3, 9)]))
+            for p in (*team, "k"): s.rel(e, p, v(0))
+            # together to 2: n upgrades. x alone to 3 needs k at 1, which only d9 runs: 2 upgrades, and 2 slots nobody else uses
+            for i, p in enumerate(team): s.rel(e, p, v(2), [{"package": q, "range": {"introduced": v(2), "fixed": v(3)}} for q in team if q != p])
+            s.rel(e, "k", v(1), Q(x=(v(3), v(4)))); s.rel(e, "x", v(3), Q(k=(v(1), v(2)))); s.adv("A", e, "x", (None, v(2)))
+            for d in ("d1", "d2", "d3"): s.scan(d, [(e, p, v(0)) for p in team])
+            s.scan("d9", [(e, p, v(0)) for p in (*team, "k")])
+            for day, slots in ((0, n + 1), (1, n)):
+                ups = s.plan(day, slots); eq({u[0] for u in ups} >= {"d1", "d2", "d3"}, True, f"setup: {e}, {slots} slots: the three deployments that matter most move together")
+                if slots > n: eq([u for u in ups if u[0] == "d9"], [("d9", p, v(2)) for p in team], f"Plans, rule 4: {e}, {slots} slots, {n} taken: d9 can still take the {n} upgrades that need no new slot")
+
+
 @probe("section 13: with requirements, a service that has been planning for a while plans as one that has just imported its state")
 def warm_plans3():
     for n in range(ARGS.rounds):
