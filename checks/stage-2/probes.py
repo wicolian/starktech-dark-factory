@@ -174,7 +174,8 @@ def eco_filter():
                 seen, after = [], None
                 while True:
                     x = exps(tok, limit=step, **q, **({"after": after} if after else {})); seen += pairs(x)
-                    if not x["has_more"] or not x["exposures"]: break
+                    eq([len(x["exposures"]), x["has_more"]], [min(step, len(want) - len(seen) + len(x["exposures"])), len(seen) < len(want)], f"section 9, Ecosystems: size and has_more of a page of {step} in {e}, {len(seen)} of {len(want)} read")
+                    if not x["has_more"]: break
                     after = seen[-1]
                 eq(seen, want, f"Ecosystems, section 9: pages of {step} in {e}")
             eq(pairs(exps(tok, deployment_id=deps[-1], limit=500, **q)), [x for x in want if x.startswith(deps[-1] + "/")], f"section 9: deployment_id with ecosystem {e}")
@@ -316,7 +317,8 @@ def yanks():
         eq(ups(plan(1, 5)), [("d1", e, "p", "1.1.0")], f"Yanked releases, {e}: the newest release is yanked")
         ok(scan("d2", [(e, "p", "1.2.0")], 1), 200, "Yanked releases: a scan may report one"); eq(getdep("d2")["packages"], P((e, "p", "1.2.0")), "scan")
         ok(yank(e, "p", "1.1.0", 2), 200, "yank"); eq(ups(plan(2, 5)), [], f"Yanked releases, {e}: nothing left to move to")
-        err(release(e, "p", "1.1.0", 2), 409, "already_released", "section 6"); ok(release(e, "p", "1.3.0", 3), 201, "setup"); eq(ups(plan(3, 5)), [("d1", e, "p", "1.3.0")], "rule 4 after a new release")
+        err(release(e, "p", "1.1.0", 2), 409, "already_released", "section 6"); ok(release(e, "p", "1.3.0", 3), 201, "setup"); u = ups(plan(3, 5))
+        eq(("d1", e, "p", "1.3.0") in u and {x[3] for x in u} == {"1.3.0"}, True, f"rule 4 after a new release (d2 may join in): {u}")
     for t in (OPS, SCAN, T1): err(call("POST", "/yanks", t, {"package": "p", "version": "1.0.0", "day": 5}), 403, "forbidden", "Yanked releases: feed only")
 
 

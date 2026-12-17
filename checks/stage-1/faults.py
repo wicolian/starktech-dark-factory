@@ -39,21 +39,29 @@ FAULTS = [  # name, file, old, new, probes that must notice
 ]
 
 
-def main():
-    ap = argparse.ArgumentParser(); ap.add_argument("stage"); ap.add_argument("scratch"); ap.add_argument("--port", type=int, default=20202); ap.add_argument("--only")
+def plant(src, file, old, new):
+    """Replace old by new once; a line that moved is followed when exactly one other file has it."""
+    path = os.path.join(src, file)
+    if not os.path.exists(path) or old not in open(path).read():
+        found = [os.path.join(d, f) for d, _, fs in os.walk(src) for f in fs if old in open(os.path.join(d, f)).read()]
+        if len(found) != 1: return False
+        path = found[0]
+    text = open(path).read(); open(path, "w").write(text.replace(old, new, 1))
+    return True
+
+
+def main(FAULTS=FAULTS, command=None):
+    """command(names) gives the probe command for the names of a fault, without address and options."""
+    command = command or (lambda names: [[sys.executable, os.path.join(HERE, "probes.py"), "--only", names]])
+    ap = argparse.ArgumentParser(); ap.add_argument("stage"); ap.add_argument("scratch"); ap.add_argument("--port", type=int, default=20202); ap.add_argument("--only"); ap.add_argument("--stage1")
     a = ap.parse_args(); caught, missed = 0, []
     pick = [int(x) for x in a.only.split(",")] if a.only else range(len(FAULTS))
     stamp = f"{os.getpid()}"
     for i in pick:
         name, file, old, new, probes = FAULTS[i]
         root = os.path.join(a.scratch, f"fault-{stamp}-{i}"); shutil.copytree(a.stage, root)
-        path = os.path.join(root, "src", file); text = open(path).read()
-        if old not in text:   # the line may have moved: follow it when exactly one other file has it
-            src = os.path.join(root, "src")
-            found = [os.path.join(d, f) for d, _, fs in os.walk(src) for f in fs if old in open(os.path.join(d, f)).read()]
-            if len(found) == 1: path = found[0]; text = open(path).read()
-        if old not in text: missed.append(f"{i} {name} (stale)"); print(f"STALE  {i} {name}"); continue
-        open(path, "w").write(text.replace(old, new, 1))
+        edits = [(old, new)] if type(old) is str else zip(old, new)
+        if not all(plant(os.path.join(root, "src"), file, o, n) for o, n in edits): missed.append(f"{i} {name} (stale)"); print(f"STALE  {i} {name}"); continue
         if name.startswith("DOCKER"):
             tag = f"e9-judge-fault-{stamp}-{i}"
             subprocess.run(["docker", "build", "-q", "-t", tag, root], check=True, capture_output=True)
@@ -68,10 +76,13 @@ def main():
             for _ in range(100):
                 try: urllib.request.urlopen(f"http://127.0.0.1:{a.port}/health", timeout=1); break
                 except OSError: time.sleep(.05)
-            r = subprocess.run([sys.executable, os.path.join(HERE, "probes.py"), f"http://127.0.0.1:{a.port}", "--only", probes, *more], capture_output=True, text=True)
+            else: missed.append(f"{i} {name} (does not start)"); print(f"BROKEN {i} {name}"); continue
+            if a.stage1: more += ["--stage1", a.stage1]
+            runs = [subprocess.run([*c, *(more if "dashboard.py" not in c[1] else []), f"http://127.0.0.1:{a.port}"], capture_output=True, text=True) for c in command(probes)]
         finally:
             stop()
-        if r.returncode: caught += 1; print(f"CAUGHT {i} {name}: {[x for x in r.stdout.splitlines() if x.startswith('FAIL')]}"[:220])
+        lines = [x for r in runs for x in r.stdout.splitlines() if x.startswith("FAIL")]
+        if lines: caught += 1; print(f"CAUGHT {i} {name}: {lines}"[:220], flush=True)
         else: missed.append(f"{i} {name}"); print(f"MISSED {i} {name}")
     print(f"FAULTS planted {len(pick)} caught {caught} missed {missed}")
     return 1 if missed else 0
