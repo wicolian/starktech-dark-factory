@@ -731,6 +731,49 @@ def kill_during_import():
     print(f"      old state kept {seen[0]} times, new state {seen[1]} times")
 
 
+WATCH = """
+import os, signal, sys, time
+pid, root, nap = int(sys.argv[1]), f"/proc/{sys.argv[1]}/root" + sys.argv[2], float(sys.argv[3])
+def look(): return {(e.name, e.stat().st_ino) for e in os.scandir(root)}
+old = look(); print("ready", flush=True); end = time.time() + 30
+while time.time() < end:
+    try: new = look() - old
+    except FileNotFoundError: continue
+    if new:
+        time.sleep(nap); os.kill(pid, signal.SIGKILL); print("killed", sorted(new), flush=True); break
+"""
+
+
+@probe("2 a hard kill at the moment an import writes its files leaves the old or the new state", container=True)
+def kill_while_writing():
+    """A watcher in the host's process space kills the service as soon as a new file shows in its data folder."""
+    inspect = lambda f: subprocess.run(["docker", "inspect", "-f", f, ARGS.container], check=True, capture_output=True, text=True).stdout.strip()
+    env = dict(x.split("=", 1) for x in json.loads(inspect("{{json .Config.Env}}")))
+    base_state()
+    names = [f"{i:03d}" + "x" * 61 for i in range(100)]
+    for p in names: ok(release(p, "1.0.0"), 201, "setup")
+    for i in range(3000): ok(scan("d10", [(p, "1.0.0") for p in names]), 200, "setup")   # about 30 MB, so that writing it takes a while
+    ok(change("d1", 4, criticality=5), 200, "setup")
+    new, doc = snapshot(), export(); base_state(); old = snapshot(); seen = [0, 0]
+    if j(old) == j(new): raise Fail("the two states look the same, the probe proves nothing")
+    for n in range(ARGS.kills * 2):
+        base_state(); got = []
+        w = subprocess.Popen(["docker", "run", "--rm", "--pid=host", "--cap-add", "SYS_PTRACE", "--security-opt", "apparmor=unconfined", "python:3.12-slim", "python", "-c", WATCH,
+                              inspect("{{.State.Pid}}"), env.get("DATA_DIR", "/data"), str([0, .005, .03, .1, .3][n % 5])], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        if w.stdout.readline().strip() != "ready": raise Fail(f"the watcher did not start: {w.stderr.read()[-300:]}")
+        try: got.append(imp(doc)[0])
+        except (OSError, http.client.HTTPException): got.append(None)
+        out, why = w.communicate(timeout=40)
+        if "killed" not in out: raise Fail(f"the watcher stopped nothing (import answered {got[0]}), so the probe proves nothing: {out[-200:]} {why[-400:]}")
+        for _ in range(100):
+            if inspect("{{.State.Running}}") == "false": break
+            time.sleep(.05)
+        docker("start", ARGS.container); wait_up(); now = snapshot(); seen[j(now) == j(new)] += 1
+        if got[0] == 204: eq(now, new, "section 2: the import was answered 204")
+        elif j(now) not in (j(old), j(new)): raise Fail(f"section 2: a mix of two states after a kill while an import wrote its files: {j(now)[:600]}")
+    print(f"      old state kept {seen[0]} times, new state {seen[1]} times")
+
+
 @probe("all: the fuzz with hard kills in between", container=True)
 def fuzz_restart():
     for n in range(2): fuzz_round(f"{ARGS.seed}-kill-{n}", ARGS.steps, hard_restart)

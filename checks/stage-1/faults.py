@@ -32,7 +32,7 @@ FAULTS = [  # name, file, old, new, probes that must notice
     ("plan one over slots", "planner/policy.ts", "slice(0, input.slots)", "slice(0, input.slots + 1)", "plans,plan_fleets"),
     ("DOCKER refusal kept in memory only", "service.ts", "this.#record(['refused', attempt, answer.status, answer.body]);", "", "restart"),
     ("DOCKER record written after the answer", "journal.ts", "      writeAll(this.#fd, bytes, this.#size);", "      const at = this.#size;\n      setTimeout(() => writeAll(this.#fd, bytes, at), 20);", "kill_under_writes"),
-    ("DOCKER new generation written in place", "journal.ts", "const temporary = `${path}.tmp`;", "const temporary = path;", "kill_during_import"),
+    ("DOCKER new generation written in place", "journal.ts", "const temporary = `${path}.tmp`;", "const temporary = path;", "kill_while_writing"),
     ("plan day refusal raises the day", "service.ts", "const change = prepare(state, name, id, body);", "state.fleet.accept(body.day);\n    const change = prepare(state, name, id, body);", "day_rises"),
 ]
 
