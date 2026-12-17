@@ -326,6 +326,8 @@ Candidate 041e436, one run per fleet, service in a container with one CPU. The b
 - **The memory peak is the import:** the old and the new state are both there until the document has proved whole. At 09393de the peak was 2.10 GiB, because the 139 MB document was also held as received pieces, as one body and as three texts for the journal. A lower heap limit (1024 MB) did not change the peak.
 - **Freezes of 1 to 6 s outside a container are the Mac's, not the service's.** They hit only new connections, which waited that long to connect while the queue of the listening port was far from full and kept connections went on being answered. `stress.ts` reconnects all 50 clients before each plan, about 10,000 connections a run. No container run had one. Measure in a container.
 
+- **Where a slow plan spends its time** (3f9cf90, the ten slowest plans): 41% in finding the best sets, 23% in the prices of the coming days, 14% in what each day saves. The same plan takes about 110 ms when repeated and up to about 200 ms the first time. Tried without a measurable gain: a warm-up with plan history and accepted risks, and a larger space for short-lived objects (32 and 64 MB). Five small changes in four planner files give the same 360 plans on two fleets and save 0 to 7%; they were left out.
+
 ## The bound on the search for sets (designer)
 
 Every search of a plan counts down steps: each state it looks at costs as many as the running packages have releases
