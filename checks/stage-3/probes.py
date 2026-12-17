@@ -280,7 +280,7 @@ def any_set(system, n, releases, first, moved, full=200_000):
 @probe("section 2 (1 s per request) and Plans, rules 3 and 4: 30 packages that require each other so tightly that most sets are large or none exists")
 def tight_sets():
     slow = []
-    for k, (releases, width, count) in enumerate(((4, 2, 2), (6, 3, 3), (10, 5, 3), (10, 4, 2), (12, 8, 6), (20, 14, 10), (12, 9, 10))):
+    for k, (releases, width, count) in enumerate(((4, 2, 2), (6, 3, 3), (10, 5, 3), (10, 4, 2), (12, 8, 6), (20, 14, 10), (12, 9, 10), (20, 6, 1), (20, 4, 1))):
         for e, slots in (("wren", 1000), ("heron", 12)):
             r = random.Random(f"{ARGS.seed}-tight-{k}-{e}"); system = tight_system(r, e, 30, releases, width, count); v = lambda i: f"1.{i}.0" if e == "wren" else f"1.{i}"; reset(fleet(5))
             for (p, i), rs in sorted(system.items(), key=lambda x: (x[0][1], x[0][0])): rel(e, p, v(i), [{"package": o, "range": {"introduced": v(a), "fixed": v(b)}} for o, a, b in rs])
