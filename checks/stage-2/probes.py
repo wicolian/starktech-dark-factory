@@ -474,6 +474,7 @@ class Fuzz:
     """What a later stage adds to the sequences of fuzz_round."""
     packages = [(e, n) for e in ECOS for n in ("a", "b")] + [("plain", "a-b"), ("plain", "a0")]
     def release(self, r, m, p): return {}          # further fields of a release of p
+    leap = 10 ** 9                                 # the most days one request may move on
     def read(self, r, m): return {}                # further query parameters of GET /summary and /exposures, and of /deployments/{id} without `known`
     def scan_day(self, r, m, day): return max(day, m.day) if p1.LATE else day
     def more(self, r, m, day, feed, t, d): return None      # a request only a later stage has: (path, token, body)
@@ -491,6 +492,7 @@ def fuzz_round(seed, steps, restart=None, m=None, history=()):
     def E(p): return {"package": p[1]} if p[0] == "plain" and r.random() < .5 else {"ecosystem": p[0], "package": p[1]}
     for i in range(steps):
         day = max(0, m.day + (r.choice([0, 0, 0, 0, 0, 1, 1, 2, 5, -1]) if r.random() < .95 else r.randint(0, 60))); x = r.random(); k = f"{pre}{i}"
+        if day > m.day + FUZZ.leap: day = m.day + i % 2
         feed, sc = tok("feed"), tok("scanner"); t = r.choice([OPS, OPS, tok("team", "t1"), tok("team", "t2")]); p = r.choice(pk); d = r.choice(ids + ["nope"] if r.random() < .1 else ids)
         known = list(m.releases.get(p, {}).values()) or [rand_version(r, p[0])]
         extra = FUZZ.more(r, m, day, feed, t, d)

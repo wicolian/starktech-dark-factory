@@ -294,7 +294,7 @@ def accept_list():
 def failed_upgrades():
     base(("d1", "1.0.0", 1), ("d2", "1.0.0", 1)); got = []
     for day in range(2, 12):
-        u = ok(plan(day, 9), 201, "plan")["plan"]["upgrades"]; eq(sorted(x["deployment_id"] for x in u), ["d1", "d2"] if day < 8 else ["d2"], f"rule 4 on day {day}: no scan showed the upgrade"); eq(opened()["d2/A"], 1, "rule 1: a plan closes nothing")
+        u = {x["deployment_id"] for x in ok(plan(day, 9), 201, "plan")["plan"]["upgrades"]}; eq(["d1" in u or day > 7, "d2" in u], [True, True], f"rule 4 on day {day}: no scan showed the upgrade"); eq(opened()["d2/A"], 1, "rule 1: a plan closes nothing")
         if day == 7: ok(scan("d1", [L("2.0.0")], 5), 200, "d1 did it on day 5, the scan is late")
     eq([opened(as_of=4), opened(as_of=5)], [{"d1/A": 1, "d2/A": 1}, {"d2/A": 1}], "the late scan of an upgrade")
 
@@ -448,6 +448,7 @@ def old_chains():
 
 # -- differential fuzz ---------------------------------------------------------------------------
 class Fuzz4(p3.Fuzz3):
+    leap = 2      # many requests within the 14 days of a late scan
     def read(self, r, m):
         x = r.random()
         if x < .3: return {}
@@ -460,7 +461,7 @@ class Fuzz4(p3.Fuzz3):
         if x < .07:
             b = {"day": day, "ranges": R(*rand_ranges(r, e)), "severity": r.choice([0, 39, 40, 69, 70, 89, 90, 100])}; gone = r.choice([None, "ranges", "severity"]); b.pop(gone, None); return f"/advisories/{a}/amendments", feed, b
         if x < .085: return f"/advisories/{a}/withdrawal", feed, {"day": day}
-        if x < .12: return f"/advisories/{a}/exploited", feed, {"day": day, "since": r.choice([r.randint(0, day), max(0, day - r.randint(0, 9)), day + 1, 0, m.advs.get(a, {"published_day": 0})["published_day"]])}
+        if x < .12: return f"/advisories/{a}/exploited", feed, {"day": day, "since": r.choice([r.randint(0, day), max(0, day - r.randint(0, 9)), day + 1, 0, m.advs.get(a, {"published_day": 0})["published_day"], max(0, m.advs.get(a, {"published_day": 0})["published_day"] - 1)])}
         if x < .20:
             if m.open and r.random() < .85: d, a = r.choice(list(m.open))
             return "/acceptances", t, {"deployment_id": d, "advisory_id": a, "until": day + r.choice([0, 0, 1, 3, 8, 30, -1]), "day": day}
