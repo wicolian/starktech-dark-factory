@@ -136,6 +136,7 @@ th:nth-child(5) { width: 17%; }
 th:last-child, td:last-child { padding-right: 0; }
 .due { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .package { font-weight: 600; }
+.via { display: block; }
 .left, .late { margin-left: 4px; }
 .left { color: var(--quiet); }
 .late { color: var(--overdue); font-weight: 600; }

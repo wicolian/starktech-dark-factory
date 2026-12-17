@@ -103,6 +103,11 @@ class Screen:
             return [name, text('package'), text('version'), text('due'), text('state')];
         })""")
 
+    def brought_in(self):
+        """The line under each package name, empty where there is none."""
+        return self.page.eval_on_selector_all(
+            '[data-testid=exposures] > *', "rows => rows.map((row) => row.querySelector('.via')?.innerText ?? '')")
+
     def fleet_parts(self):
         return self.page.locator(FLEET).count()
 
@@ -121,6 +126,14 @@ def wanted_rows(ecosystem=''):
     return rows
 
 
+def wanted_brought_in():
+    texts = []
+    for x in call('GET', '/exposures?limit=50', 'ops')['exposures']:
+        by = 'by ' + ', '.join(x['via']) if x['via'] else 'only by packages that require each other'
+        texts.append('' if x['via'] == [x['package']] else f'brought in {by}')
+    return texts
+
+
 def shows_the_service(browser):
     seed('big')
     screen = Screen(browser)
@@ -132,6 +145,9 @@ def shows_the_service(browser):
     screen.open()
     check('summary is that of the service', screen.summary(), wanted_summary())
     check('first 50 exposures in the order of the service', screen.rows(), wanted_rows())
+    check('the packages that bring each one in', screen.brought_in(), wanted_brought_in())
+    check('every way in is on screen', {text.split(' by ')[-1] for text in screen.brought_in()},
+          {'', 'report-worker, storefront', 'packages that require each other'})
     check('50 rows of 59', (len(screen.rows()), '50 of 59' in screen.page.inner_text('#extent')), (50, True))
     check('every state is on screen', {row[4] for row in screen.rows()}, {'open', 'overdue', 'exploited'})
     for ecosystem in ('plain', 'wren', 'heron', 'crane', ''):

@@ -28,6 +28,14 @@ PACKAGES = [
     ('wren', LONG_NAME, '1.0.0-alpha.1.beta.2.gamma.3.delta.4.epsilon.5.zeta.6.eta.7.the8', '2.0.0',
      'ADV-2207:regression_in_the_decoder.since-4', 30),
 ]
+# Packages without an advisory that bring others in: ecosystem, package, version, what it requires.
+# heron libz comes in through two that also require each other, so no package on top brings it in.
+CLIENTS = [
+    ('wren', 'storefront', '3.2.0', {'libz': '1.4.0-rc.1'}),
+    ('wren', 'report-worker', '0.9.1', {'libz': '1.0.0'}),
+    ('heron', 'ledger-core', '4.0', {'libz': '1!1.0', 'ledger-rules': '1.0'}),
+    ('heron', 'ledger-rules', '1.7', {'ledger-core': '3.0'}),
+]
 
 
 def post(path, token, body):
@@ -49,10 +57,16 @@ if size != 'none':
         post('/advisories', 'feed', {
             'advisory_id': advisory, 'ecosystem': ecosystem, 'package': package,
             'ranges': [{'introduced': None, 'fixed': fixed}], 'severity': severity, 'likelihood': 100, 'day': 0})
+    for ecosystem, package, version, requires in CLIENTS:
+        post('/releases', 'feed', {
+            'ecosystem': ecosystem, 'package': package, 'version': version, 'day': 0,
+            'requires': [{'package': other, 'range': {'introduced': oldest, 'fixed': None}}
+                         for other, oldest in requires.items()]})
     day = 0
     for i, name in enumerate(deployments):
         day = 2 * i if size == 'big' else 0
         runs = [{'ecosystem': p[0], 'package': p[1], 'version': p[2]} for k, p in enumerate(PACKAGES) if (i + k) % 6]
+        runs += [{'ecosystem': p[0], 'package': p[1], 'version': p[2]} for p in CLIENTS if i % 3 or p[0] == 'wren']
         post(f'/deployments/{name}/scans', 'scanner', {'day': day, 'packages': runs})
     if size == 'big':
         post('/advisories/ADV-2055/exploited', 'feed', {'day': day})

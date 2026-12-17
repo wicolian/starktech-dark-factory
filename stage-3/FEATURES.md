@@ -39,6 +39,7 @@ repeats, `state` applies the change, `journal` makes it durable, then the answer
 | Reading for the first time | "Reading the fleet" | none of the fleet |
 | Reading again (refresh or filter) | The last values, dimmed, until new ones replace them all at once | none on the old values |
 | Open | Day, counts, risk, and the exposures in the order of the API | `summary-*`, `exposure-*` |
+| A package that others bring in | "brought in by api, worker" under its name; nothing when it is there for itself | none; `-package` holds only ecosystem and name |
 | More than 50 exposures | "First 50 of 212", and the filter to narrow them | as above |
 | Nothing open | Why the list is empty | `exposures` without rows |
 | Filter without a match | Which ecosystem has none, and a button to show every ecosystem | `exposures` without rows |

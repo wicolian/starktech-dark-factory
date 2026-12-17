@@ -194,11 +194,20 @@ function exposureRow(exposure, today) {
   due.className = 'due';
   return named('tr', name, '',
     cell('', named('span', `${name}-state`, `state ${state}`, state)),
-    cell('', named('span', `${name}-package`, 'package', `${exposure.ecosystem} ${exposure.package}`)),
+    cell('', named('span', `${name}-package`, 'package', `${exposure.ecosystem} ${exposure.package}`), ...broughtInBy(exposure)),
     cell('Version', named('span', `${name}-version`, '', exposure.version)),
     cell('Deployment', exposure.deployment_id),
     cell('Advisory', exposure.advisory_id),
     due);
+}
+
+/** Says which packages bring the affected one in; nothing when the deployment runs it for itself. */
+function broughtInBy({ package: name, via }) {
+  if (via.length === 1 && via[0] === name) return [];
+  const text = via.length > 0
+    ? `brought in by ${via.join(', ')}`
+    : 'brought in only by packages that require each other';
+  return [element('span', 'via note', text)];
 }
 
 /** On a phone the table has no heading row, and each cell shows its own label. */

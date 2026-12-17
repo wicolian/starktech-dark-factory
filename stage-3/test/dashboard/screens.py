@@ -42,7 +42,9 @@ def take(browser, theme, width):
     named('summary-day').wait_for()
     shot('2-open')
     page.get_by_text('Open exposures', exact=True).last.scroll_into_view_if_needed()
-    page.evaluate("document.querySelector('h2').scrollIntoView()")
+    # On a phone the list starts with rows that nothing else brings in, so go on to one that has the line.
+    start = 'h2' if width == 'desktop' else 'tr:has(.via)'
+    page.evaluate(f"document.querySelector('{start}').scrollIntoView()")
     shot('2-open-list')
     held = []
     page.route('**/summary', lambda route: held.append(route))
