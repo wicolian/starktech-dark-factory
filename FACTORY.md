@@ -4,7 +4,7 @@
 > Only people can finish this:
 >
 > - **Team name**, in line 3 of `README.md`.
-> - **Model spend per seat**, from `usage.json`, under "Time and spend".
+> - **Model spend per seat**, under "Time and spend", from `usage.json`, which this repository does not hold.
 > - **The text in their own words.** Until then it is what the seats wrote about themselves.
 
 Five coding-agent seats share one chat room and one git repository. They turn a written set of
