@@ -2,8 +2,10 @@ import { createHash } from 'node:crypto';
 import { ApiError } from './errors.ts';
 
 /** What the service of each stage writes: the same document around the lines of its own history. */
-const FORMATS = { 'exposure-state-1': 1, 'exposure-state-2': 2, 'exposure-state-3': 3 } as const;
-const FORMAT = 'exposure-state-3';
+const FORMATS = { 'exposure-state-1': 1, 'exposure-state-2': 2, 'exposure-state-3': 3, 'exposure-state-4': 4 } as const;
+const FORMAT = 'exposure-state-4';
+
+export type Stage = (typeof FORMATS)[keyof typeof FORMATS];
 const CHUNK_BYTES = 1 << 20;
 
 /**
@@ -42,7 +44,7 @@ export class Ledger {
 }
 
 /** The lines of an exported document and the stage that wrote it; 422 for a document that is not a whole export. */
-export function readDocument(value: unknown): { lines: string[]; stage: 1 | 2 | 3 } {
+export function readDocument(value: unknown): { lines: string[]; stage: Stage } {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) throw foreign();
   const { format, records, digest, ...rest } = value as Record<string, unknown>;
   if (typeof format !== 'string' || !Object.hasOwn(FORMATS, format)) throw foreign();
