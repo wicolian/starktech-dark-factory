@@ -51,19 +51,23 @@ function joinSlots(input: PlannerInput, runners: Runner[], plan: Plan): void {
 
 /**
  * A plan may leave slots unused only when no set of upgrades that may join it would close an
- * exposure. Each added set can make another one possible, so the list is walked again after one.
+ * exposure. Each added set can make another one possible on its deployment, so the list is walked
+ * again after one. On the others it cannot: a slot it brings into use is one slot less to bring.
  */
 function fillSlots(input: PlannerInput, plan: Plan): void {
-  let added = true;
-  while (added) {
-    added = false;
-    for (const exposure of input.exposures) {
+  let left = input.exposures;
+  while (left.length > 0) {
+    const changed = new Set<number>();
+    const failed: typeof left = [];
+    for (const exposure of left) {
       if (plan.full) return;
-      const { pkg } = input.advisories[exposure.advisory];
-      const set = plan.setFor(exposure.deployment, pkg, plan.closing(exposure).reverse());
-      if (!set) continue;
-      plan.add(exposure.deployment, set);
-      added = true;
+      const { deployment, advisory } = exposure;
+      const set = plan.setFor(deployment, input.advisories[advisory].pkg, plan.closing(exposure).reverse());
+      if (set) {
+        plan.add(deployment, set);
+        changed.add(deployment);
+      } else failed.push(exposure);
     }
+    left = failed.filter(({ deployment }) => changed.has(deployment));
   }
 }
