@@ -138,7 +138,7 @@ function summaryFigures(figures) {
   const open = figures.open_exposures;
   return [
     figure('Exploited', 'exploited_open', figures, `of ${open} open; the flaw is already used in attacks`, open),
-    figure('Overdue', 'overdue', figures, `of ${open} open; past their fix-by day, with no accepted risk`, open),
+    figure('Overdue', 'overdue', figures, `of ${open} open; past their fix-by day, risk not accepted`, open),
     figure('Open exposures', 'open_exposures', figures, 'one deployment running one affected package'),
     figure('Risk', 'risk', figures,
       'criticality × severity, added up over open exposures; 10 times for exploited, 5 times for overdue, 0 for accepted risk'),

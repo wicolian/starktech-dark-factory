@@ -108,6 +108,13 @@ class Screen:
         return self.page.eval_on_selector_all(
             '[data-testid=exposures] > *', "rows => rows.map((row) => row.querySelector('.via')?.innerText ?? '')")
 
+    def due_notes(self):
+        """What stands beside each fix-by day, and the classes of it and of the state."""
+        return self.page.eval_on_selector_all('[data-testid=exposures] > *', """rows => rows.map((row) => {
+            const note = row.querySelector('.due span:last-child');
+            return [note.innerText, note.className, row.querySelector('.state').className];
+        })""")
+
     def fleet_parts(self):
         return self.page.locator(FLEET).count()
 
@@ -134,6 +141,21 @@ def wanted_brought_in():
     return texts
 
 
+def wanted_due_notes():
+    today = call('GET', '/summary', 'ops')['day']
+    notes = []
+    for x in call('GET', '/exposures?limit=50', 'ops')['exposures']:
+        left = x['fix_by'] - today
+        days = f"{abs(left)} {'day' if abs(left) == 1 else 'days'}"
+        state = 'exploited' if x['exploited'] else 'overdue' if x['overdue'] else 'open'
+        if x['accepted_until'] is not None:
+            notes.append([f"risk accepted until day {x['accepted_until']}", 'accepted note', 'state quiet'])
+        else:
+            text = 'today' if left == 0 else f'in {days}' if left > 0 else f'{days} late'
+            notes.append([text, 'late' if x['overdue'] else 'left', f'state {state}'])
+    return notes
+
+
 def shows_the_service(browser):
     seed('big')
     screen = Screen(browser)
@@ -148,6 +170,8 @@ def shows_the_service(browser):
     check('the packages that bring each one in', screen.brought_in(), wanted_brought_in())
     check('every way in is on screen', {text.split(' by ')[-1] for text in screen.brought_in()},
           {'', 'report-worker, storefront', 'packages that require each other'})
+    check('what stands beside each fix-by day', screen.due_notes(), wanted_due_notes())
+    check('three accepted exposures are on screen', sum(note[0].startswith('risk accepted') for note in screen.due_notes()), 3)
     check('50 rows of 59', (len(screen.rows()), '50 of 59' in screen.page.inner_text('#extent')), (50, True))
     check('every state is on screen', {row[4] for row in screen.rows()}, {'open', 'overdue', 'exploited'})
     for ecosystem in ('plain', 'wren', 'heron', 'crane', ''):
@@ -227,6 +251,28 @@ def follows_changes(browser):
     reset(ops_token='naïve €')
     screen.open('naïve €')
     check('an ops token outside ASCII opens', screen.summary(), {name: '0' for name in FIGURES})
+
+
+def follows_accepted_risk(browser):
+    reset()
+    scan(0, [one_package(0)])
+    call('POST', '/freezes', 'ops', {'deployment_id': 'a:b.c-d_e', 'from': 100, 'until': 100, 'day': 100})
+    screen = Screen(browser)
+    screen.open()
+    check('late before its risk is accepted', (screen.summary()['overdue'], screen.due_notes()),
+          ('1', [['10 days late', 'late', 'state overdue']]))
+    call('POST', '/acceptances', 'team',
+         {'deployment_id': 'a:b.c-d_e', 'advisory_id': 'ADV:000.x-1', 'until': 101, 'day': 100})
+    for day in (100, 101):
+        scan(day, [{'ecosystem': 'plain', 'package': 'p0', 'version': '1.0.0'}])
+        screen.refresh()
+        check(f'accepted on day {day}: not late, and no risk', (screen.summary(), screen.rows()[0][3:], screen.due_notes()),
+              ({'day': str(day), 'open_exposures': '1', 'overdue': '0', 'exploited_open': '0', 'risk': '0'},
+               ['90', 'open'], [['risk accepted until day 101', 'accepted note', 'state quiet']]))
+    scan(102, [{'ecosystem': 'plain', 'package': 'p0', 'version': '1.0.0'}])
+    screen.refresh()
+    check('late again on the day after', (screen.summary(), screen.due_notes()),
+          (wanted_summary(), [['12 days late', 'late', 'state overdue']]))
 
 
 def survives_a_bad_service(browser):
@@ -348,17 +394,23 @@ def fits_the_width(browser):
     for name, day in (('-', 0), (long_id, last_day)):
         call('POST', f'/deployments/{name}/scans', 'scanner', {'day': day, 'packages': [runs]})
     screen = Screen(browser)
-    for width in (320, 375, 720, 721, 1280):
-        screen.page.set_viewport_size({'width': width, 'height': 700})
-        screen.open()
-        check(f'no sideways scroll at {width} px with the longest texts',
-              (len(screen.rows()), screen.page.evaluate('document.documentElement.scrollWidth')), (2, width))
-        check(f'the state and the due day stay apart at {width} px', screen.page.evaluate(OVERLAPS), [])
+    for accepted in (False, True):
+        if accepted:
+            for name in ('-', long_id):
+                call('POST', '/acceptances', 'ops',
+                     {'deployment_id': name, 'advisory_id': long_id, 'until': last_day + 1, 'day': last_day})
+        texts = 'the longest texts' + (', accepted' if accepted else '')
+        for width in (320, 375, 720, 721, 1280):
+            screen.page.set_viewport_size({'width': width, 'height': 700})
+            screen.open()
+            check(f'no sideways scroll at {width} px with {texts}',
+                  (len(screen.rows()), screen.page.evaluate('document.documentElement.scrollWidth')), (2, width))
+            check(f'the state and the due day stay apart at {width} px with {texts}', screen.page.evaluate(OVERLAPS), [])
 
 
 with sync_playwright() as playwright:
     chromium = playwright.chromium.launch()
-    for group in (shows_the_service, keeps_the_filter, refuses, follows_changes, survives_a_bad_service,
+    for group in (shows_the_service, keeps_the_filter, refuses, follows_changes, follows_accepted_risk, survives_a_bad_service,
                   works_by_keyboard, is_readable, fits_the_width):
         print(f'\n{group.__name__.replace("_", " ")}')
         group(chromium)

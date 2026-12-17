@@ -42,6 +42,7 @@ repeats, `state` applies the change, `journal` makes it durable, then the answer
 | Reading again (refresh or filter) | The last values, dimmed, until new ones replace them all at once | none on the old values |
 | Open | Day, counts, risk, and the exposures in the order of the API | `summary-*`, `exposure-*` |
 | A package that others bring in | "brought in by api, worker" under its name; nothing when it is there for itself | none; `-package` holds only ecosystem and name |
+| An accepted risk | "risk accepted until day 40" under the fix-by day, in place of the days left or late; the state without colour | `-state` stays `exploited` or `open`; `-due` holds only the day |
 | More than 50 exposures | "First 50 of 212", and the filter to narrow them | as above |
 | Nothing open | Why the list is empty | `exposures` without rows |
 | Filter without a match | Which ecosystem has none, and a button to show every ecosystem | `exposures` without rows |
@@ -53,7 +54,8 @@ repeats, `state` applies the change, `journal` makes it durable, then the answer
 Rules that shape it:
 
 - The list keeps the order the requirements give (deployment, then advisory), so the page does not
-  rank. Words and colour mark what is exploited or late.
+  rank. Words and colour mark what is exploited or late. An accepted risk asks for nothing today, so
+  it has the words but no colour.
 - The chosen ecosystem is in the address (`?ecosystem=heron`) and survives a reload. The token stays
   in the open page only, so a reload asks for it again.
 - A refresh uses the token that opened the fleet, also when the field was edited since.

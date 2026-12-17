@@ -2,9 +2,9 @@
 
   python3 seed.py http://127.0.0.1:8080 [big|small|none]
 
-big has more than 50 exposures in every state and the longest texts, small has a few, none has
-deployments but no exposure. No fleet has an exposure in crane. The ops token is `ops`, a team
-token is `team`.
+big has more than 50 exposures in every state, three of them accepted, and the longest texts; small
+has a few; none has deployments but no exposure. No fleet has an exposure in crane. The ops token is
+`ops`, a team token is `team`.
 """
 import itertools
 import json
@@ -70,3 +70,8 @@ if size != 'none':
         post(f'/deployments/{name}/scans', 'scanner', {'day': day, 'packages': runs})
     if size == 'big':
         post('/advisories/ADV-2055/exploited', 'feed', {'day': day})
+        # Accepted: one past its fix-by day, one that is exploited, and one whose acceptance ends today.
+        for name, advisory, until in (('fraud-scoring', 'ADV-2110', 40), ('billing-api', 'ADV-2055', day + 1),
+                                      ('checkout-web', 'ADV-2041', day)):
+            post('/acceptances', 'ops', {
+                'deployment_id': name, 'advisory_id': advisory, 'until': until, 'day': day})
