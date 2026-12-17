@@ -186,6 +186,26 @@ Mean loss by the first thing that kept the exposure open:
 - Knowing the exploits is worth 1%. Nothing to win there, as in stage 2.
 - No run gives a lower bound for stage 3: the planner that knows the future was only played without requirements.
 
+## Speed of plans at full volume on one CPU (builder)
+
+Candidate 041e436, one run per fleet, service in a container with one CPU. The bar: no plan over 500 ms. The goal: p99 under 200 ms on the two ordinary fleets.
+
+| Fleet | `/plans` p99 | Slowest plan | p99 at 4f3bf6a | Slowest at 4f3bf6a |
+|---|---|---|---|---|
+| Builder's, `stress.ts --scans 300` | 276 ms | 281 ms | 345 ms | 514 ms |
+| Judge's stage 2 fleet | 163 ms | 255 ms | 226 ms | 255 ms, 347 ms under mixed load |
+| Judge's hard fleet | 214 ms | 260 ms, 393 ms under mixed load | 193 ms | 208 ms |
+
+- **The builder's fleet misses the goal of 200 ms.** Only its first days are slow: at a5bd160 no plan after day 4 took more than 154 ms.
+- **Why the first days are slow:** 16,157 exposures are open on day 0, the most of the whole run. At a5bd160 the first five plans took 1,370 ms together: 470 ms went into the search of `groups.ts`, 225 ms into `slotPrices` and 145 ms into garbage collection.
+- **Day 0 is slower still because Node has not compiled the planner yet.** `warmup.ts` therefore makes 30 plans for a made-up fleet before the service listens. Replayed on one CPU, day 0 then takes 293 to 297 ms instead of 393 to 432 ms, and day 1 194 to 206 ms instead of 241 to 309 ms (three runs each).
+- **What the warm-up costs:** the service answers `/health` after 1.9 s instead of 0.35 s. More rounds or a larger made-up fleet did not help further.
+- **Plans of the candidate on these fleets, 180 days each:** identical to 4f3bf6a on all three. Against e5f609c, the code before the search steps were bounded:
+  - Stage 2 fleet: the same upgrades every day, in another order on 28 days.
+  - Hard fleet: other upgrades on 7 days (15, 102, 103, 105, 141, 144, 147), another order on 3 more.
+  - Builder's fleet: other upgrades on days 0 to 32 and on 5 later days, another order on 2 more. Every plan uses as many slots as before, but the shared slots of the first weeks carry fewer upgrades: 1,086 instead of 1,478 on day 0. What that costs in loss was not measured.
+- Import takes 3.9 to 5.4 s (limit 10 s), memory stays at 1.27 GiB or less (container 3 GiB).
+
 ## The bound on the search for sets (designer)
 
 Every search of a plan counts down steps: each state it looks at costs as many as the running packages have releases
