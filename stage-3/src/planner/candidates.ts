@@ -11,11 +11,11 @@ export interface Candidate extends Job {
   deployments: number[];
 }
 
-/** Moves tried for an exposed package: those that save the most. */
+/** Releases tried for an exposed package: those that save the most. They bound the work of a plan. */
 const TARGETS = 6;
-/** Upgrades in a set. */
+/** Upgrades in a set. It bounds the work of a plan; sets of 8 did not score better. */
 const LARGEST_SET = 5;
-/** Sets looked at for one release, the smallest first. */
+/** Sets looked at for one release, the smallest first. They bound the work of a plan; 150 did not score better. */
 const SETS_TRIED = 20;
 
 /**
