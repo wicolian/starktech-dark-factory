@@ -202,3 +202,42 @@ containers limited to one CPU. Losses in millions; safe version is the a13ec5f p
 - Worst case, 9109: 26.4 left, of which 16.5 is neither exploited nor overdue, 5.9 exploited, 1.9 overdue,
   2.0 not fixable by any release. Typical case, 9112: 39.1 left, split 23.0, 5.6, 8.0, 2.6. Both are
   mostly the queue for slots.
+
+## Planner evidence: stage 2 (optimizer)
+
+Score as in stage 1. Tuning seeds 1101-1112, selection seeds 2101-2112, offline on our own model.
+The model gives exactly the live service's loss on seeds 1101 (starting policy 67,383,302; 0bad61f
+26,976,222) and 1104 (691488b 18,772,792). Its first version ordered crane versions wrongly; the live check
+found that, and every number from it was thrown away and measured again.
+
+What is new against stage 1: upgrades that share a slot are one candidate. It may be placed on several
+coming days, and each later visit saves what arrived, or was fixed, since the one before.
+Deployments open on the same days are added up, so cost stays bounded.
+
+| Policy (one assumption each, against the last row but one) | Tuning mean | Worst seed | Kept |
+|---|---|---|---|
+| Starting policy | 0 | 0 | baseline |
+| Rank by what today's upgrade saves, no placing on later days | 57.4 | 45.4 | no |
+| One visit per shared group | 42.0 | 2.3 | no: the group looks done after its first few deployments |
+| At most 2, at most 4 visits | 55.1, 60.2 | 30.7, 44.6 | no limit is better |
+| Rank groups of one or two deployments lower, x0.7 | 61.5 | 48.9 | no: they are worth their slot |
+| A plan's worth fades 3% a day, as in stage 1 (selection 61.1) | 61.5 | 48.0 | no |
+| **It fades 5% a day (selection 61.5)** | **61.6** | **48.8** | **yes** |
+| Also move deployments along that have no exposure to close (selection 61.9) | 62.1 | 48.9 | no, see below |
+
+- **Free upgrades** that close nothing would bring 0.5 points on both sets. The lead's bar was 1 point: a
+  reader of the plan should see a reason for each upgrade.
+- **The 5%** is a round guess, not a measured rate. Between 3% and 10% the mean moves by less than half a point
+  on either set (measured with free upgrades).
+- No gain worth the code (0.1 or less): a second release per package, moving or dropping days already
+  placed, more price rounds, more visits for plain packages.
+- **What limits the score is slots.** On seeds 1101-1106, knowing every exploit day ahead adds 1.2 points;
+  25% more slots add 12. Of the 41.1% of the starting loss that is left there:
+
+| Where the loss is left | Plain | Shared |
+|---|---|---|
+| Had an open day since it opened, got no slot | 21.5 | 5.4 |
+| No open day yet | 3.8 | 4.7 |
+| No release fixes it | 1.9 | 3.7 |
+
+  Freezes account for under 0.1 of it.
