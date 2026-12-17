@@ -102,7 +102,8 @@ test('policy lets an upgrade wait when a named fix is about to be released', () 
   for (const deployment of input.deployments) deployment.windows = [0, 1, 2, 3, 4, 5, 6];
   input.packages.push({ ...input.packages[0], name: 'libq', releases: input.packages[0].releases.slice(0, 2) });
   input.deployments[1].runs = [{ pkg: 1, release: 0 }];
-  const awaited = { ...advisory('A2', [true, true, true], 80), publishedDay: 6, ranges: [{ introduced: '1.0.0', fixed: '1.2.1' }] };
+  const awaited: PlannerInput['advisories'][number] = { ...advisory('A2', [true, true, true], 80), publishedDay: 6 };
+  awaited.ranges = [{ introduced: '1.0.0', fixed: '1.2.1' }];
   input.advisories = [advisory('A1', [true, true, false], 68), awaited, { ...advisory('A3', [true, false], 50), pkg: 1 }];
   input.exposures = [
     { deployment: 0, advisory: 0, openedDay: 0, fixBy: 90 },
