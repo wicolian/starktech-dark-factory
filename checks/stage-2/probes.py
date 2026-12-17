@@ -5,6 +5,7 @@
   probes.py BASE --container NAME                  also those that hard-kill and restart the container
   probes.py BASE --stage1 URL                      also the import from a running frozen stage 1 service
   probes.py BASE --only slots,fuzz2 --seed 7 --rounds 5 --steps 600
+  probes.py BASE --only plan_fleets2,fuzz2 --exact-baseline    BASE runs with PLANNER=baseline: the starting policy to the letter
   probes.py --list
 
 The stage 1 probes see stage 2 answers through `plain_view`: every record with a package must
@@ -554,14 +555,23 @@ def in_stage1_form(f):
 for name_, req_, c_, f_ in p1.PROBES: PROBES.append(("s1_" + name_, "stage 1, " + req_, c_, False, lambda f=f_: in_stage1_form(f)))
 
 
+class Baseline(model.Model):
+    """For a service with PLANNER=baseline: its plan must be exactly the starting policy's."""
+    def judge_plan(self, day, slots, body):
+        got = super().judge_plan(day, slots, body); want = self.baseline(day, slots)
+        if sorted(map(j, got)) != sorted(map(j, want)): raise model.PlanFault(f"A starting policy: day {day}, slots {slots}: expected {j(want)[:500]}, observed {j(got)[:500]}")
+        return got
+
+
 def main():
     global ARGS
     p = argparse.ArgumentParser(); p.add_argument("base", nargs="?"); p.add_argument("--container"); p.add_argument("--stage1"); p.add_argument("--only"); p.add_argument("--list", action="store_true")
-    p.add_argument("--seed", default="1"); p.add_argument("--rounds", type=int, default=6); p.add_argument("--steps", type=int, default=500); p.add_argument("--kills", type=int, default=5)
+    p.add_argument("--seed", default="1"); p.add_argument("--rounds", type=int, default=6); p.add_argument("--steps", type=int, default=500); p.add_argument("--kills", type=int, default=5); p.add_argument("--exact-baseline", action="store_true")
     ARGS = p1.ARGS = p.parse_args()
     if ARGS.list:
         for name, req, c, s, _ in PROBES: print(f"{name:20} {'[container] ' if c else ''}{'[stage1] ' if s else ''}{req}")
         return 0
+    if ARGS.exact_baseline: model.Model = Baseline
     ARGS.base = ARGS.base.rstrip("/"); only = ARGS.only.split(",") if ARGS.only else None; passed, failed, skipped = [], [], []
     for name, req, c, s, f in PROBES:
         if only and name not in only and not ("s1" in only and name.startswith("s1_")) and not ("s2" in only and not name.startswith("s1_")): continue
