@@ -201,6 +201,8 @@ BODIES = {  # path -> (token, a good body); used by the generic validation and o
     "/plans": (OPS, {"day": 5, "slots": 3}),
 }
 
+ALSO = {}     # path -> further tokens that may make the call (stage 2 adds one)
+
 
 def base_state():
     reset(); release("libz", "1.0.0"); release("libz", "1.2.0"); adv("A1", "libz", [("1.0.0", "1.2.0")]); scan("d1", [("libz", "1.0.0")])
@@ -276,7 +278,7 @@ def order():
     ok(release("other", "1.0.0", 10, key="used"), 201, "setup"); ok(scan("d1", [("libz", "1.0.0")], 10, key="used"), 200, "setup"); ok(plan(10, 0, key="used"), 201, "setup")
     for path, (tok, good) in BODIES.items():
         for t in (None, "nope"): err(call("POST", path, t, raw=b"{"), 401, "unauthenticated", f"section 4: token first, POST {path}")
-        for t in {FEED, SCAN, OPS, T1} - {tok}: err(call("POST", path, t, raw=b"{", key=None), 403, "forbidden", f"section 4: permission before body, POST {path} as {t}")
+        for t in {FEED, SCAN, OPS, T1} - {tok} - ALSO.get(path, set()): err(call("POST", path, t, raw=b"{", key=None), 403, "forbidden", f"section 4: permission before body, POST {path} as {t}")
         V(call("POST", path, tok, dict(good, day=-1), key="used"), f"section 4: body before repeated key, POST {path}")
         V(call("POST", path, tok, dict(good, extra=1, day=0)), f"section 4: body before stale_time, POST {path}")
         err(call("POST", path, tok, dict(good, day=1), key="used"), 409, "idempotency_key_reuse", f"section 4: repeated key before stale_time, POST {path}")
@@ -651,6 +653,7 @@ def fuzz_round(seed, steps, restart=None):
             history.append((req[1], m.tokens[req[2]], req[3], key))
     step("GET", "/summary", OPS); step("GET", "/exposures", OPS, query={"limit": 500})
     for d in ids: step("GET", f"/deployments/{d}", OPS)
+    return m, history
 
 
 @probe("all: random request sequences against the reference model, export and import in between")

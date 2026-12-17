@@ -88,6 +88,8 @@ ROUTES = [
 
 
 class Model:
+    ROUTES = ROUTES
+
     def __init__(self):
         self.clear()
 
@@ -136,7 +138,7 @@ class Model:
         caller = self.tokens.get(token)
         if caller is None:
             raise Err(401, "unauthenticated")
-        for m, rx, name, who in ROUTES:
+        for m, rx, name, who in self.ROUTES:
             hit = rx.fullmatch(path)
             if m == method and hit:
                 break
@@ -144,6 +146,7 @@ class Model:
             raise Err(404, "not_found")
         if caller[0] not in who:
             raise Err(403, "forbidden")
+        self.caller = caller
         target = None
         if hit.groups():
             target = (self.advs if "adv" in name or name == "exploited" else self.deps).get(hit.group(1))
@@ -224,11 +227,13 @@ class Model:
     def do_advisory(self, _, b, __):
         if b["advisory_id"] in self.advs:
             raise Err(409, "already_exists")
-        a = {k: copy.deepcopy(b[k]) for k in ("advisory_id", "package", "ranges", "severity", "likelihood")}
-        a.update(published_day=b["day"], exploited_day=None)
-        self.advs[b["advisory_id"]] = a
+        a = self.advs[b["advisory_id"]] = self.new_adv(b)
         self.sync(b["day"])
         return 201, {"advisory": copy.deepcopy(a)}
+
+    def new_adv(self, b):
+        a = {k: copy.deepcopy(b[k]) for k in ("advisory_id", "package", "ranges", "severity", "likelihood")}
+        return dict(a, published_day=b["day"], exploited_day=None)
 
     def do_exploited(self, a, b, _):
         if a["exploited_day"] is not None:
@@ -299,14 +304,17 @@ class Model:
                 raise Err(404, "not_found")
         rows = [k for k in sorted(self.open) if (after is None or k > after)
                 and q.get("deployment_id", k[0]) == k[0]
-                and (caller[0] == "ops" or self.deps[k[0]]["team_id"] == caller[1])]
-        out = []
-        for k in rows[:limit]:
-            a, (o, f) = self.advs[k[1]], self.open[k]
-            out.append({"deployment_id": k[0], "advisory_id": k[1], "package": a["package"],
-                        "version": self.deps[k[0]]["runs"][a["package"]], "opened_day": o, "fix_by": f,
-                        "exploited": a["exploited_day"] is not None, "overdue": self.day > f})
-        return {"exposures": out, "has_more": len(rows) > limit}
+                and (caller[0] == "ops" or self.deps[k[0]]["team_id"] == caller[1]) and self.wanted(k, q)]
+        return {"exposures": [self.row(k) for k in rows[:limit]], "has_more": len(rows) > limit}
+
+    def wanted(self, k, q):
+        return True
+
+    def row(self, k):
+        a, (o, f) = self.advs[k[1]], self.open[k]
+        return {"deployment_id": k[0], "advisory_id": k[1], "package": a["package"],
+                "version": self.deps[k[0]]["runs"][a["package"]], "opened_day": o, "fix_by": f,
+                "exploited": a["exploited_day"] is not None, "overdue": self.day > f}
 
     def summary(self, *_):
         return {"day": self.day, "open_exposures": len(self.open),
@@ -366,11 +374,11 @@ def same(a, b):
     return json.dumps(a, sort_keys=True) == json.dumps(b, sort_keys=True)
 
 
-def serve(port):
+def serve(port, cls=Model):
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
     from urllib.parse import urlsplit, parse_qsl, unquote
     import base64, hashlib, pickle
-    state, lock = {"m": Model()}, threading.Lock()
+    state, lock = {"m": cls()}, threading.Lock()
 
     class H(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
@@ -404,7 +412,8 @@ def serve(port):
                     if type(body) is not dict or set(body) != {"blob", "sum"} or type(body["blob"]) is not str \
                             or hashlib.sha256(body["blob"].encode()).hexdigest() != body["sum"]:
                         return self.answer(422, {"error": {"code": "validation_failed"}})
-                    state["m"] = pickle.loads(base64.b64decode(body["blob"])); return self.answer(204, None)
+                    m = pickle.loads(base64.b64decode(body["blob"]))
+                    state["m"] = m if type(m) is cls else cls.from_stage1(m); return self.answer(204, None)
                 auth = self.headers.get("Authorization") or ""
                 tok = auth[7:] if auth.startswith("Bearer ") else None
                 return self.answer(*m.handle(self.command, unquote(u.path), dict(parse_qsl(u.query, keep_blank_values=True)),
@@ -418,4 +427,5 @@ def serve(port):
 
 
 if __name__ == "__main__":
-    serve(int(sys.argv[2]))
+    import oracle      # by its own name, so that an exported model can be read by the stage 2 model
+    oracle.serve(int(sys.argv[2]))
