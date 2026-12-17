@@ -312,6 +312,7 @@ def past_validation():
         for x in (3, 99, "x"): err(get(f"/deployments/{d}", t, as_of=x), 404, "not_found", f"section 4: the id in the path first, {d} as_of={x}")
         err(get("/exposures", t, deployment_id=d, as_of=3), 404, "not_found", f"section 9: deployment_id {d} with as_of")
     for q in ({"limit": 0}, {"limit": 501}, {"after": "x"}, {"ecosystem": "npm"}): V(get("/exposures", as_of=3, **q), f"Reading the past: {q} applies as without as_of")
+    for d, t in (("zz", OPS), ("d2", T1)): V(get("/exposures", t, deployment_id=d, as_of=99), "Reading the past: as_of before an unknown deployment_id in the query, as limit and after (NOTES decision)")
     reset()
     for path, t in reads: ok(get(path, t, as_of=0), 200, f"Reading the past: {path} as of day 0 after a reset"); V(get(path, t, as_of=1), f"Reading the past: {path} as of day 1 after a reset")
 
@@ -336,6 +337,29 @@ def past_paging():
                         after = seen[-1]
                     eq(seen, want, f"Reading the past: pages of {step}, {q}")
                 eq(pairs(exps(tok, deployment_id=mine[-1], limit=500, **q)), [x for x in want if x.startswith(mine[-1] + "/")], f"Reading the past: deployment_id, {q}")
+
+
+@probe("Reading the past: every day of a random history reads later exactly as it read live at the end of that day")
+def past_live():
+    for n in range(ARGS.rounds):
+        r = random.Random(f"{ARGS.seed}-live-{n}"); sys_ = {**rand_system(r, r.choice(ECOS[1:]), 5), **rand_system(r, "plain", 3)}; ids = ["d1", "d10", "d2", "d3"]; teams = {"d1": "t1", "d10": "t1", "d2": "t2", "d3": "t2"}; live, day = {}, 0
+        reset(world(deployments=[{"deployment_id": d, "team_id": teams[d], "criticality": r.randint(1, 5), "windows": [0]} for d in ids])); todo = [(p, v, rs) for p, rels in sys_.items() for v, rs in rels]; r.shuffle(todo); out = {p: [] for p in sys_}; k = 0
+        def read(**q): return [[exps(t, limit=500, **q) for t in (OPS, T1, T2)], summary(**q), [dep(d, **q) for d in ids]]
+        while day < 60:
+            for _ in range(r.randint(1, 9)):
+                x = r.random(); k += 1; have = [p for p in sys_ if out[p]]
+                if todo and (x < .25 or not have): p, v, rs = todo.pop(); rel(*p, v, rs, day); out[p].append(v)
+                elif x < .4: p = r.choice(list(sys_)); ok(adv(f"A{k}", *p, *rand_ranges(r, p[0]), sev=r.choice([10, 50, 75, 95, 95]), day=day), 201, "adv")
+                elif x < .48 and k > 9: flag(f"A{r.randint(1, k)}", day)
+                elif x < .56: ok(change(r.choice(ids), day, criticality=r.randint(1, 5), windows=r.sample(range(7), 2)), 200, "change")
+                else: ok(scan(r.choice(ids), [(*p, respell(r, p[0], r.choice(out[p]))) for p in have if r.random() < .7], day), 200, "scan")
+            live[day] = read() if summary()["day"] == day else None; day += r.choice([1, 1, 1, 2, 5, 9])
+        shown = [d for d in live if live[d]]
+        for d in r.sample(shown, len(shown)): eq(read(as_of=d), live[d], f"Reading the past, seed {ARGS.seed} round {n}: as of day {d}, against what was read live at its end")
+        for a, b in zip(shown, shown[1:]):      # a day without requests shows the fleet of the day before it, with its own overdue
+            if b - a > 1:
+                got, (pages, _, deps) = read(as_of=b - 1), live[a]
+                eq([got[0], got[2]], [[dict(x, exposures=[dict(e, overdue=b - 1 > e["fix_by"]) for e in x["exposures"]]) for x in pages], deps], f"Reading the past: day {b - 1}, no request since day {a}")
 
 
 @probe("Reading the past, concurrent: reads of a past day never change while 25 writers work on a later day")
@@ -450,6 +474,20 @@ def stage1_import3():
     def again(when):
         for a, k, first in out: eq(call(*a, **k), first, f"Upgrades: {a[1]} key {k['key']!r} {when} is repeated exactly as it was")
     older_document(doc, before, lambda: p2.in_stage1_form(p1.snapshot), again, 20)
+
+
+@probe("Upgrades: stage 1, then stage 2, then stage 3: answers of both older services come back exactly as they were", needs=("stage1", "stage2"))
+def chain_import():
+    (out1, _), doc = from_stage1(lambda: (p1.retry_set(), p1.snapshot()))
+    def second():
+        p2.reset(); ok(p2.imp(doc), 204, "Upgrades: stage 2 takes over stage 1"); out2 = []
+        for f, a, k in ((p2.release, ("heron", "p", "1.0", 21), {"key": "c1"}), (p2.release, ("heron", "p", "1", 21), {"key": "c2"}), (p2.yank, ("plain", "n", "1.0.0", 22), {"key": "c3"}), (p2.freeze, ("d1", 22, 23, 22), {"key": "c4"}), (p2.plan, (23, 5), {"key": "c5"})): out2.append((f, a, k, f(*a, **k)))
+        eq([x[3][0] for x in out2], [201, 409, 200, 201, 201], "setup"); return out2, p2.look()[:3] + [p2.exps(limit=500, ecosystem="plain")]
+    (out2, before), doc2 = from_stage2(second)
+    def again(when):
+        for a, k, first in out1: eq(call(*a, **k), first, f"Upgrades, 1 to 2 to 3: {a[1]} key {k['key']!r} {when} as stage 1 answered it")
+        for f, a, k, first in out2: eq(f(*a, **k), first, f"Upgrades, 1 to 2 to 3: {f.__name__} {a} {when} as stage 2 answered it")
+    older_document(doc2, before, lambda: p2.look()[:3] + [p2.exps(limit=500, ecosystem="plain")], again, 23)
 
 
 @probe("Upgrades: random stage 2 histories taken over, then the stage 3 fuzz goes on from there", needs=("stage2",))
