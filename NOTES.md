@@ -486,6 +486,25 @@ ACCEPT 041e436 by judge at 22:59, `stage-3/` tree 0a2c35ac7a371324d771f7fc6df0f9
 - 21 planted faults in the planner, all caught. Four were missed at first and led to the probes `spent_search` and `spent_search_twins`. The other 82 faults of the list were planted on earlier commits of this stage, not again on 041e436.
 - Known and accepted by lead: on made-up fleets whose 300 deployments all run different releases, the bound on the search can be reached, and a slot may then stay unused (slowest plan 0.8 s).
 
+## Stage 4 verdict
+
+ACCEPT dfd412c by judge at 00:46, `stage-4/` tree 9c8aca8cd14be4152d809a1eef271096c86afa22 (the same as 9a85dd9). No formal RETURN. Found before the candidate was named: cbec003 ran out of memory on a plan for day 1,000,000,000 (designer and builder found the same), and edccc93 learnt wrongly from failed upgrades and silent scanners (designer). Both are fixed in 9a85dd9.
+
+| Profile, unseen seeds 7301 to 7308, live | Starting policy, mean loss | dfd412c, mean loss | Score, mean | Worst |
+|---|---|---|---|---|
+| standard | 228.2 M | 75.2 M | 66.9 | 61.0 (7302) |
+| shared | 330.3 M | 83.6 M | 75.1 | 69.5 (7307) |
+| staggered | 317.6 M | 75.0 M | 76.6 | 73.3 (7305) |
+| interrupted | 355.0 M | 102.4 M | 71.4 | 64.7 (7307) |
+
+- All 32 quarters beat the starting policy. These seeds are now used up. 3f9cf90 was not played on them; on optimizer's 192 pairs it is 0.05 points better on average and 0.30 in `standard`.
+- Quarter 9501, played live in four profiles: seven of eight losses equal optimizer's to the last digit. `shared` is 71,605,878 live in three plays, 71,887,502 in the offline model, which numbered the teams in another order; a rounding then settled a tie differently.
+- One CPU, 180 days: ordinary fleet `/plans` p99 182 ms, slowest 195 ms; hard fleet 190 and 193 ms. With 50 clients the slowest answer took 476 ms. Import 4.2 s, memory peak 1.40 GiB with it.
+- 99 probes in a container, hard kills included, 9 browser probes, gate, check tool for stages 1 to 4, build without cache and network, 180 unit tests, designer's 13 steps at two widths, rules 3 and 4 judged exactly on 14 full-volume plans.
+- `checks/stage-4/calibration.ts` compares what the planner believes of its earlier upgrades with the truth of simulated quarters: 20 of 20 rows within 15 points.
+- The gate's first run failed at the reads after the hard kill, because judge's request file sent six new scans as if they were retries. Fixed in dba7432; the second run passed.
+- Planted faults: all 140 of the list caught on this tree, and 7 of 7 in what the planner learns. Three were missed at first and led to a case in `same_day` and two changes in `calibration.ts`.
+
 ## Clean-up at the start of stage 2 (builder)
 
 Same behaviour as the frozen stage 1: after sample quarter 501 both export the same bytes.
