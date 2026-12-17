@@ -15,7 +15,8 @@ interface Request {
   path: string;
   query: URLSearchParams;
   headers: IncomingMessage['headers'];
-  body: Buffer;
+  /** The body as it came in; `takeBody` empties it. */
+  chunks: Buffer[];
 }
 
 interface Reply {
@@ -26,7 +27,7 @@ interface Reply {
 }
 
 type Route = { method: 'GET' | 'POST'; path: RegExp } & (
-  | { open: (service: Service, body: Buffer) => Reply }
+  | { open: (service: Service, request: Request) => Reply }
   | { allowed: Role[]; read: (service: Service, caller: Caller, id: string, query: URLSearchParams) => object }
   | { allowed: Role[]; write: WriteName }
 );
@@ -37,8 +38,8 @@ const ROUTES: Route[] = [
   {
     method: 'POST',
     path: /^\/_test\/reset$/,
-    open: (service, body) => {
-      service.reset(parseJson(body));
+    open: (service, request) => {
+      service.reset(parseJson(takeBody(request)));
       return { status: 204, body: null };
     },
   },
@@ -46,8 +47,8 @@ const ROUTES: Route[] = [
   {
     method: 'POST',
     path: /^\/_test\/import$/,
-    open: (service, body) => {
-      service.import(parseJson(body));
+    open: (service, request) => {
+      service.import(parseJson(takeBody(request)));
       return { status: 204, body: null };
     },
   },
@@ -108,7 +109,7 @@ export function createHttpServer(service: Service): Server {
     const chunks: Buffer[] = [];
     incoming.on('data', (chunk: Buffer) => chunks.push(chunk));
     incoming.on('end', () => inTurn(() => {
-      const { status, body, headers = JSON_HEADERS } = respond(service, incoming, Buffer.concat(chunks.splice(0)));
+      const { status, body, headers = JSON_HEADERS } = respond(service, incoming, chunks);
       if (body === null) {
         outgoing.writeHead(status).end();
         return;
@@ -136,14 +137,14 @@ function oneEachTurn(): (task: () => void) => void {
   };
 }
 
-function respond(service: Service, incoming: IncomingMessage, body: Buffer): Reply {
+function respond(service: Service, incoming: IncomingMessage, chunks: Buffer[]): Reply {
   const [path, search] = splitUrl(incoming.url ?? '/');
   const request: Request = {
     method: incoming.method ?? 'GET',
     path,
     query: new URLSearchParams(search),
     headers: incoming.headers,
-    body,
+    chunks,
   };
   try {
     return dispatch(service, request);
@@ -159,7 +160,7 @@ function dispatch(service: Service, request: Request): Reply {
     if (route.method !== request.method) continue;
     const match = route.path.exec(request.path);
     if (!match) continue;
-    if ('open' in route) return route.open(service, request.body);
+    if ('open' in route) return route.open(service, request);
     const caller = authenticate(service, request.headers.authorization);
     if (!route.allowed.includes(caller.role)) {
       throw new ApiError(403, 'forbidden', 'this token may not make this call');
@@ -174,17 +175,23 @@ function dispatch(service: Service, request: Request): Reply {
 /** The order of section 4: path ids, body, repeated key, day, state. Every refusal under a valid key is kept. */
 function write(service: Service, caller: Caller, request: Request, name: WriteName, id: string): Answer {
   const key = readKey(request.headers['idempotency-key']);
-  const attempt = key === null ? null : { caller: caller.key, key, signature: signatureOf(request.path, request.body) };
+  const bytes = takeBody(request);
+  const attempt = key === null ? null : { caller: caller.key, key, signature: signatureOf(request.path, bytes) };
   try {
     service.find(name, id);
     if (!attempt) throw invalid('Idempotency-Key must be 1 to 200 characters');
-    const body = service.parse(name, id, parseJson(request.body));
+    const body = service.parse(name, id, parseJson(bytes));
     return service.repeated(attempt) ?? service.write(attempt, name, id, body);
   } catch (error) {
     if (!(error instanceof ApiError)) throw error;
     const answer = refusal(error);
     return attempt ? service.refuse(attempt, answer) : answer;
   }
+}
+
+/** Can be called once. Nothing else keeps the bytes: the body of an import is as large as the whole history. */
+function takeBody({ chunks }: Request): Buffer {
+  return Buffer.concat(chunks.splice(0));
 }
 
 function authenticate(service: Service, header: string | undefined): Caller {

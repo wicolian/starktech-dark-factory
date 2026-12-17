@@ -38,9 +38,9 @@ test('replace drops earlier records and keeps later ones', (t) => {
   const dir = folder(t);
   const { journal } = Journal.open(dir);
   journal.append('old');
-  journal.replace('one');
+  journal.replace(['one']);
   journal.append('a');
-  journal.replace('');
+  journal.replace([]);
   journal.append('b');
   assert.deepEqual(reopen(dir), { snapshot: '', records: ['b'] });
   assert.deepEqual(readdirSync(dir), ['journal-3']);
@@ -50,7 +50,7 @@ test('a file cut at any byte gives a prefix of the records and takes new ones', 
   t.mock.method(console, 'error', () => {});
   const dir = folder(t);
   const { journal } = Journal.open(dir);
-  journal.replace('snap');
+  journal.replace(['snap']);
   const start = readFileSync(join(dir, 'journal-2')).length;
   const records = ['first', 'sécond', 'third'];
   for (const r of records) journal.append(r);
@@ -79,6 +79,15 @@ test('a damaged last record is dropped', (t) => {
   assert.deepEqual(reopen(dir).records, ['good']);
 });
 
+test('a snapshot larger than one piece comes back whole, also with text of several bytes a letter', (t) => {
+  const dir = folder(t);
+  const { journal } = Journal.open(dir);
+  const lines = ['first', 'é'.repeat(700_000), '', '漢'.repeat(1_100_000), 'x'.repeat(400_000), 'last'];
+  journal.replace(lines);
+  journal.append('later');
+  assert.deepEqual(reopen(dir), { snapshot: lines.join('\n'), records: ['later'] });
+});
+
 test('a stop inside replace leaves the old or the new generation', (t) => {
   const dir = folder(t);
   const { journal } = Journal.open(dir);
@@ -88,7 +97,7 @@ test('a stop inside replace leaves the old or the new generation', (t) => {
   writeFileSync(join(dir, 'journal-2.tmp'), 'exposure-journal 1 1\n400 1 ab');
   assert.deepEqual(reopen(dir), { snapshot: null, records: ['old'] });
   // Stopped after the rename: the old generation was not deleted yet.
-  journal.replace('new');
+  journal.replace(['new']);
   copyFileSync(join(dir, 'saved'), join(dir, 'journal-1'));
   assert.deepEqual(reopen(dir), { snapshot: 'new', records: [] });
   assert.deepEqual(readdirSync(dir).sort(), ['journal-2', 'saved']);
@@ -102,7 +111,7 @@ test('a write the disk refuses is not kept, and later ones are', (t) => {
     const tried = [['a', 100], ['b', 1e6], ['c', 100]].map(([text, n]) => {
       try { journal.append(text.repeat(n)); return 'ok'; } catch (e) { return e.code; }
     });
-    try { journal.replace('s'.repeat(1e6)); } catch (e) { tried.push(e.code); }
+    try { journal.replace(['s'.repeat(1e6)]); } catch (e) { tried.push(e.code); }
     journal.append('d');
     console.log(tried.join());`;
   // A file size limit makes the big write stop half way, as a full disk does.
@@ -125,7 +134,7 @@ test('everything acknowledged before a hard kill is there afterwards', async (t)
     import { writeSync } from 'node:fs';
     const { journal } = Journal.open(${JSON.stringify(dir)});
     for (let i = 0; ; i += 1) {
-      if (i % 50 === 49) journal.replace(String(i)); else journal.append(String(i));
+      if (i % 50 === 49) journal.replace([String(i)]); else journal.append(String(i));
       writeSync(1, i + '\\n');
     }`;
   for (let round = 0; round < 5; round += 1) {

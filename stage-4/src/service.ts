@@ -92,7 +92,7 @@ export class Service {
     } catch {
       throw foreign();
     }
-    this.#journal.replace(history.join('\n'));
+    this.#journal.replace(history);
     this.#state = state;
   }
 

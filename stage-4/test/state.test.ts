@@ -189,7 +189,7 @@ test('a restart keeps the plan that was answered, also when the planner would no
   const { journal, snapshot, records } = Journal.open(folder);
   const line = JSON.parse(records.at(-1)!);
   line[5] = upgrades;
-  journal.replace([snapshot, ...records.slice(0, -1), JSON.stringify(line)].join('\n'));
+  journal.replace([snapshot!, ...records.slice(0, -1), JSON.stringify(line)]);
   const second = await fresh(folder, null);
   assert.deepEqual(await second.client.post('/plans', 'ops', { day: 1, slots: 2 }, 'p'),
     { status: 201, body: { plan: { day: 1, slots: 2, upgrades } } });

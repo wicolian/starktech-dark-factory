@@ -18,6 +18,8 @@ const FILE = /^journal-([0-9]{1,15})$/;
 const HEADER = 'exposure-journal 1 ';
 const FRAME_HEAD_MAX = 32;
 const NEWLINE = 10;
+/** About how many characters of a snapshot are written at a time. */
+const PIECE = 1 << 20;
 
 export class Journal {
   #dir: string;
@@ -71,9 +73,9 @@ export class Journal {
     this.#size += bytes.length;
   }
 
-  /** Starts again from `snapshot`, dropping every earlier record. When it throws, nothing changed. */
-  replace(snapshot: string): void {
-    const next = writeGeneration(this.#dir, this.#generation + 1, snapshot);
+  /** Starts again from a snapshot of these lines, dropping every earlier record. When it throws, nothing changed. */
+  replace(lines: string[]): void {
+    const next = writeGeneration(this.#dir, this.#generation + 1, lines);
     const old = { fd: this.#fd, path: join(this.#dir, fileName(this.#generation)) };
     this.#fd = next.fd;
     this.#size = next.size;
@@ -99,25 +101,44 @@ function writeAll(fd: number, bytes: Buffer, position: number): void {
 }
 
 function frame(payload: string): Buffer {
-  return Buffer.concat(frameParts(payload));
-}
-
-/** The frame in pieces: a snapshot can be so large that one more copy of it counts. */
-function frameParts(payload: string): Buffer[] {
   const body = Buffer.from(payload);
-  return [Buffer.from(`${body.length} ${crc32(body)} `), body, Buffer.from('\n')];
+  return Buffer.concat([Buffer.from(`${body.length} ${crc32(body)} `), body, Buffer.from('\n')]);
 }
 
-function writeGeneration(dir: string, generation: number, snapshot: string | null): { fd: number; size: number } {
+/** The frame of all lines joined, in pieces: a snapshot is so large that one more copy of it counts. */
+function* snapshotFrame(lines: string[]): Generator<Buffer> {
+  let length = 0;
+  let checksum = 0;
+  for (const piece of pieces(lines)) {
+    length += piece.length;
+    checksum = crc32(piece, checksum);
+  }
+  yield Buffer.from(`${length} ${checksum} `);
+  yield* pieces(lines);
+  yield Buffer.from('\n');
+}
+
+function* pieces(lines: string[]): Generator<Buffer> {
+  let text = '';
+  for (const [index, line] of lines.entries()) {
+    text += index === 0 ? line : `\n${line}`;
+    if (text.length < PIECE) continue;
+    yield Buffer.from(text);
+    text = '';
+  }
+  yield Buffer.from(text);
+}
+
+function writeGeneration(dir: string, generation: number, snapshot: string[] | null): { fd: number; size: number } {
   const path = join(dir, fileName(generation));
   const temporary = `${path}.tmp`;
   const header = Buffer.from(`${HEADER}${snapshot === null ? 0 : 1}\n`);
-  const parts = snapshot === null ? [header] : [header, ...frameParts(snapshot)];
   rmSync(temporary, { force: true });
   const fd = openSync(temporary, 'w');
-  let size = 0;
+  let size = header.length;
   try {
-    for (const part of parts) {
+    writeAll(fd, header, 0);
+    for (const part of snapshot === null ? [] : snapshotFrame(snapshot)) {
       writeAll(fd, part, size);
       size += part.length;
     }
