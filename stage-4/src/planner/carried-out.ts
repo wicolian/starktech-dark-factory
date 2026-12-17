@@ -60,7 +60,8 @@ export function carriedOut(input: PlannerInput): CarriedOut {
     return answered ? allFailed : allFailed + (1 - allFailed) * (1 - reported(today - day));
   };
 
-  // When nothing at all is shown, the scanner may be silent. That says nothing about the teams.
+  // Where no team shows anything of a day's plan, the scanner may be silent, so that says nothing about
+  // the teams. If all of them stop at once, or the only one there is, the planner cannot tell and waits.
   const daysWithScans = new Set(asked.filter(({ shown }) => shown > 0).map(({ day }) => day));
   const firstDay = history[0]?.day ?? today;
   const teams = 1 + deployments.reduce((most, { team }) => Math.max(most, team), -1);
