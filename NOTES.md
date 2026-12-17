@@ -105,6 +105,7 @@ its plans reaches 55 to 74, against 45 to 67 for ours.
 | Advisory pace from how many deployments run the package | 55.9 | 41.6 | yes, steadier early |
 | Wait for a fix that is named but not released | 57.1 | 44.1 | yes, better on every seed |
 | Several later upgrades per package; longer horizon; preventive upgrades without exposure | 55.1 to 57.4 | | no gain worth the code |
+| Rank busy packages lower by a direct discount, as in the builder's note, on top of the above | 44.9 to 55.2 | 40.8 | no: counted twice |
 | Stop counting at day 90 | 57.6 | 45.4 | no: the requirements do not give a quarter's length |
 
 Assumption measured on the tuning seeds: a named fix follows its advisory within 1 to 3 days.
