@@ -28,11 +28,13 @@ FAULTS = [  # name, file, old, new, probes that must notice
     ("old token still works", "auth.ts", "if (old !== undefined) this.#holders.set(old, null);", "", "tokens"),
     ("held tokens forgotten", "auth.ts", "if (old !== undefined) this.#holders.set(old, null);", "if (old !== undefined) this.#holders.delete(old);", "tokens"),
     ("import digest not checked", "transfer.ts", "if (hash.digest('hex') !== digest) throw foreign();", "", "transfer"),
-    ("plan forgets the window", "planner/policy.ts", "if (!deployment.windows.includes(input.day % 7)) return;", "", "plans,plan_fleets"),
+    ("plan forgets the window", "planner/policy.ts", ".filter((candidate) => candidate.days[0] === 0)", "", "plans,plan_fleets"),
     ("plan one over slots", "planner/policy.ts", "slice(0, input.slots)", "slice(0, input.slots + 1)", "plans,plan_fleets"),
     ("DOCKER refusal kept in memory only", "service.ts", "this.#record(['refused', attempt, answer.status, answer.body]);", "", "restart"),
     ("DOCKER record written after the answer", "journal.ts", "      writeAll(this.#fd, bytes, this.#size);", "      const at = this.#size;\n      setTimeout(() => writeAll(this.#fd, bytes, at), 20);", "kill_under_writes"),
     ("DOCKER new generation written in place", "journal.ts", "const temporary = `${path}.tmp`;", "const temporary = path;", "kill_while_writing"),
+    ("plan leaves out an upgrade at a net loss", "planner/policy.ts", ".sort(\n", ".filter((c) => c.urgency > 0)\n    .sort(\n", "plan_fleets,fuzz"),
+    ("plan may go to the version it runs", "planner/policy.ts", "let release = current + 1; release < releases", "let release = 0; release < releases", "plan_fleets,fuzz"),
     ("plan day refusal raises the day", "service.ts", "const change = prepare(state, name, id, body);", "state.fleet.accept(body.day);\n    const change = prepare(state, name, id, body);", "day_rises"),
 ]
 
