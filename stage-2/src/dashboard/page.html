@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Exposure dashboard</title>
+<link rel="icon" href="data:,">
+<style>/* page.css */</style>
+</head>
+<body>
+<header class="bar">
+  <p class="brand">Exposure</p>
+  <form id="open-form" class="token" novalidate>
+    <label for="token">Ops token</label>
+    <input id="token" data-testid="dashboard-token" type="text" autocomplete="off" autocapitalize="off"
+      spellcheck="false" aria-describedby="error">
+    <button data-testid="dashboard-open" type="submit" class="primary">Open fleet</button>
+  </form>
+</header>
+
+<main>
+  <noscript><p class="notice">This page needs JavaScript to read the fleet.</p></noscript>
+
+  <p id="error" data-testid="dashboard-error" class="notice" role="alert" hidden></p>
+  <p id="failure" class="notice" role="alert" hidden></p>
+
+  <section id="welcome" class="welcome">
+    <h1>See what the fleet is exposed to today</h1>
+    <p>Enter the ops token to read how many exposures are exploited or past their fix-by day, the
+      risk they add up to, and where they are.</p>
+  </section>
+
+  <p id="progress" class="progress" role="status"></p>
+
+  <section id="fleet" hidden>
+    <div class="title">
+      <h1 id="day"></h1>
+      <button id="refresh" data-testid="dashboard-refresh" type="button">Refresh fleet</button>
+    </div>
+    <div id="summary" class="summary"></div>
+
+    <div class="title">
+      <h2>Open exposures</h2>
+      <label class="filter">Ecosystem
+        <select id="ecosystem" data-testid="exposures-ecosystem">
+          <option value="">Every ecosystem</option>
+          <option value="plain">plain</option>
+          <option value="wren">wren</option>
+          <option value="heron">heron</option>
+          <option value="crane">crane</option>
+        </select>
+      </label>
+    </div>
+    <p id="extent" class="extent"></p>
+    <div id="list"></div>
+  </section>
+</main>
+<script type="module">/* page.js */</script>
+</body>
+</html>

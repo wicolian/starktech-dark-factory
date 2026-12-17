@@ -22,5 +22,33 @@ repeats, `state` applies the change, `journal` makes it durable, then the answer
 
 ## Dashboard
 
-Designer fills this in before building: who opens it, the job they came to do, what they see
-when it worked, and every state the screen can be in.
+- **Who opens it:** a person in operations, at the start of the day, often on a phone.
+- **The job:** see how exposed the fleet is today, and which exposures are exploited or late.
+- **When it worked:** the first lines give the day, how many exposures are exploited, how many are
+  overdue, out of how many, and the risk. The list below gives each exposure and when it is due.
+
+`GET /dashboard` is one page without outside files. It reads `GET /summary`, then the first 50 of
+`GET /exposures`, as any other caller of the API would.
+
+| State | What the person sees | Named elements |
+|---|---|---|
+| Not opened yet | The token field and what the page will show; nothing of the fleet | none of the fleet |
+| Reading for the first time | "Reading the fleet" | none of the fleet |
+| Reading again (refresh or filter) | The last values, dimmed, until new ones replace them all at once | none on the old values |
+| Open | Day, counts, risk, and the exposures in the order of the API | `summary-*`, `exposure-*` |
+| More than 50 exposures | "First 50 of 212", and the filter to narrow them | as above |
+| Nothing open | Why the list is empty | `exposures` without rows |
+| Filter without a match | Which ecosystem has none, and a button to show every ecosystem | `exposures` without rows |
+| Changed since the last read | The earlier value under each number that changed | `summary-*` hold only the new value |
+| Empty, unknown or replaced token | What to enter; nothing of the fleet | `dashboard-error` |
+| Known token of another caller | That only the ops token opens the fleet; nothing of the fleet | `dashboard-error` |
+| Service does not answer | That the fleet could not be read and what to do; nothing of the fleet | not `dashboard-error`, which is about tokens |
+
+Rules that shape it:
+
+- The list keeps the order the requirements give (deployment, then advisory), so the page does not
+  rank. Words and colour mark what is exploited or late.
+- The chosen ecosystem is in the address (`?ecosystem=heron`) and survives a reload. The token stays
+  in the open page only, so a reload asks for it again.
+- A refresh uses the token that opened the fleet, also when the field was edited since.
+- Only the newest read may show its answer.
