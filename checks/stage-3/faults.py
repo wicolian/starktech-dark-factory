@@ -41,7 +41,7 @@ FAULTS = [
     ("requirement ranges in the plain order", "wire.ts", "`${at}.range`, released.ecosystem)", "`${at}.range`, 'plain')", "requires_record,requires_validation"),
     ("requires missing on a bare release", "state.ts", "version, day, requires: body.requires }", "version, day, ...(body.requires.length ? { requires: body.requires } : {}) }", "requires_record"),
     ("a new release does not move `from`", "state.ts", "requirement.from++;", "", "plan_fleets3,fuzz3,example"),
-    ("a new release does not move `until`", "state.ts", "requirement.until++;", "", "plan_fleets3,fuzz3,example"),
+    ("a new release does not move `until`", "state.ts", "requirement.until++;", "void 0;", "plan_fleets3,fuzz3,example"),
     ("fixed itself is inside a requirement", "state.ts", "until: range.fixed === null ? releases.length : firstFrom(range.fixed)", "until: range.fixed === null ? releases.length : firstFrom(range.fixed) + 1", "plan_fleets3,rule_3_cases"),
     ("via: the package itself is always there", "via.ts", "if (required.has(top)) continue;", "", "via_cases,via_random"),
     ("via: one step only", "via.ts", "for (const name of requires.get(pkg)!) reached.add(name);", "if (pkg === top) for (const name of requires.get(pkg)!) reached.add(name);", "via_cases,via_random"),
@@ -51,9 +51,9 @@ FAULTS = [
     ("rule 3: the lower end of a range is outside", "planner/sets.ts", "if (other >= from && other < until) continue;", "if (other > from && other < until) continue;", "example,plan_fleets3,rule_3_cases"),
     ("rule 3: broken pairs that stay block the rest", "planner/sets.ts", "let match = release === current && has(possible, other.offset, other.current);", "let match = false;", "rule_3_cases,plan_fleets3"),
     ("rule 3: a required package that does not run holds", "planner/sets.ts", "if (!yanked && requires.every((r) => indexOf.has(r.pkg)))", "if (!yanked)", "rule_3_cases,plan_fleets3"),
-    ("rule 4: one walk only", "planner/policy.ts", "      plan.add(exposure.deployment, set);\n      added = true;", "      plan.add(exposure.deployment, set);", "plan_fleets3"),
+    # Not planted, because no answer can tell them apart. One walk only: upgrades that make room for another set would have been one set with it before.
+    # Dropping releases whatever their slots cost: the one that stays goes with more, and costs at most the slot that is still free.
     ("rule 4: only single upgrades fill up", "planner/policy.ts", "      if (!set) continue;", "      if (!set || set.size > 1) continue;", "example,plan_fleets3"),
-    ("rule 4: releases dropped whatever their slots cost", "planner/sets.ts", "costOf(p, a) <= costOf(p, b) &&\n", "", "plan_fleets3"),
     ("a free upgrade breaks a requirement", "planner/policy.ts", "if (plan.allows(deployment, upgrade)) plan.add(deployment, upgrade);", "plan.add(deployment, upgrade);", "plan_fleets3"),
     ("a part of a set goes alone", "planner/policy.ts", "if (part.size > 0 && plan.allows(deployment, part))", "if (part.size > 0)", "plan_fleets3"),
     ("as_of: the start of the day", "history.ts", "this.#days[i] > day", "this.#days[i] >= day", "past,past_live"),
