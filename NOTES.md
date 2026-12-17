@@ -97,32 +97,11 @@ Stage 1:
 
 ## Next stage
 
-Work for later. None of it holds the stage 2 candidate.
+Work for later. Nothing is open.
 
-### Planner, read as a new developer (designer, at 2b525be)
-
-Most useful first. Each item keeps every plan as it is. A fifth item, unit tests for the parts that look
-ahead, was done in stage 2 (0ab15cf, `test/planner.forecast.test.ts`).
-
-1. **Say in `index.ts` how a plan is made.** It only picks the policy, and a reader has to open four files to
-   find the order. A comment of five lines would do: `record.ts` learns rates from the feed; `forecast.ts`
-   turns them into the expected cost of an open advisory; `candidates.ts` lists what can be upgraded and what
-   it saves on each coming day; `schedule.ts` prices the days; `policy.ts` takes the upgrades that lose most
-   by waiting, then fills the slots that rule 4 does not let it leave.
-2. **Give constants their reason and their limit.**
-   - `SCHEDULE_DAYS` (21), `HORIZON` (40), `LATER_SLOT_SHARE`, `ROUNDS` and `FIRST_STEP` do not say why they
-     have their value, or that it is a guess.
-   - `SCHEDULE_DAYS` must stay at 31 or less, because chosen days are bits of a 32-bit number, and at `HORIZON`
-     or less. A test checks both since 0ab15cf; the constant itself should say so too.
-   - The comment on `DISCOUNT` gives the 5% a day as a fact about fleets. The evidence below calls it a round
-     guess. The comment should say the same.
-3. **One meaning for "share".** `Share` is a set of deployments open on the same days, but upgrades also
-   "share a slot" (`sharesSlot`), and `LATER_SLOT_SHARE` is a fraction. `SameDays` for the type and
-   `LATER_SLOT_FRACTION` for the constant would do.
-4. **Name the repeated choice in `sumExtra`.** The same nested condition stands there three times. With
-   `saved(t, last) = last < 0 ? first[t] : again ? criticality * again[last][t] : 0`, the body is
-   `extra[t] += saved(t, before)`, then, if a later day is chosen, `extra[t] += saved(after, t) - saved(after, before)`.
-   Both forms gave the same bits in 24,667 calls made by the unit tests. Compare the speed as well.
+- Done: the designer's read of the planner as a new developer, five items. Unit tests for the parts that look
+  ahead came in stage 2 (0ab15cf). The overview in `index.ts`, reasons and limits for the constants, one meaning
+  for "share" and the simpler `sumExtra` came at the start of stage 3 (ee16fc3), with the same plans.
 
 ## How much loss is left to win: stage 2 (builder)
 
