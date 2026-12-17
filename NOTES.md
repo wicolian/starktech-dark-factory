@@ -144,7 +144,7 @@ Mean losses in millions on sample quarters 531 to 536 of three worlds, played of
 | Told which advisories will be exploited | 79.9 | 81.3 | 75.1 |
 | No release has requirements | 43.2 | 46.8 | 38.2 |
 | Three times the slots | 22.8 | 22.4 | 19.5 |
-| Knows the future, and no release has requirements | 35.2 | 38.4 | 29.6 (seed 531 only) |
+| Knows the future, and no release has requirements | 35.2 | 38.4 | 31.1 |
 
 Mean loss by the first thing that kept the exposure open:
 
