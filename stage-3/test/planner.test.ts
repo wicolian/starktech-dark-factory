@@ -387,3 +387,13 @@ test('policy takes free upgrades in a slot it uses, but none that makes a deploy
   input.packages[0].releases[1].yanked = true;
   assert.deepEqual(policyPlan(input).map(({ deployment }) => deployment), [0]);
 });
+
+test('policy closes every exposure that the slots in use can close', () => {
+  const input = clients();
+  for (const pkg of input.packages) pkg.sharesSlot = true;
+  const [client] = input.deployments;
+  input.deployments = [0, 1, 2].map((i) => ({ ...client, id: `d${i}` }));
+  input.exposures = input.deployments.map((_, deployment) => ({ deployment, advisory: 0, openedDay: 0, fixBy: 90 }));
+  input.slots = 3;
+  assert.equal(policyPlan(input).length, 9);
+});
