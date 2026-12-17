@@ -242,7 +242,8 @@ Profile of the ten slowest plans on the builder's fleet, 3f9cf90, shares of the 
 
 ## How much loss is left to win: stage 4 (designer)
 
-Measured offline with the planner before edccc93, on tuning seeds only. Not held out. Seed 1310 was the worst
+Measured offline with the planner before edccc93, on tuning seeds only. Not held out, and not repeated after the correction of the
+offline model at 00:18 (see "Planner evidence: stage 4"), which moved a loss by 0.05%. Seed 1310 was the worst
 tuning quarter in every profile: a score of 51.6 in standard, 58.2 in shared, 58.7 in staggered, 55.7 in interrupted.
 
 **Where seed 1310 loses,** in % of the loss. A day on which the deployment is closed keeps the reason of its last open day.

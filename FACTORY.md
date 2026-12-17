@@ -201,12 +201,21 @@ becomes a check and a line in `LEARNING.md`.
 
 ## Time and spend
 
-| | Value |
-|---|---|
-| Time per stage | Stage 1: 41 minutes, 19:49 to 20:30. Stage 2: 40 minutes, 20:30 to 21:10. Stage 3: 109 minutes, 21:10 to 22:59. Later stages: **at the end** |
-| Model spend per seat | **at the end**, from `usage.json` |
-| RETURNs per stage | Stages 1 to 3: none. In stage 3 the judge sent one defect back before the candidate was named, the slow plans for five systems. Later stages: **at the end** |
-| Share of the starting policy's loss avoided, mean over 8 cases the judge chose (in stage 3, 8 for each of the simulator's three profiles) | Stage 1: 57.3%, worst case 52.5%. Stage 2: 62.2%, worst case 53.7%. Stage 3: `standard` 70.9%, worst case 61.7%; `shared` 79.3%, worst 67.1%; `staggered` 80.7%, worst 69.8%. Later stages: **at the end** |
+| Stage | Time | RETURNs | Share of the starting policy's loss avoided: mean, worst case |
+|---|---|---|---|
+| 1 | 41 minutes, 19:49 to 20:30 | none | 57.3%, 52.5% |
+| 2 | 40 minutes, 20:30 to 21:10 | none | 62.2%, 53.7% |
+| 3 | 109 minutes, 21:10 to 22:59 | none | `standard` 70.9%, 61.7%; `shared` 79.3%, 67.1%; `staggered` 80.7%, 69.8% |
+| 4 | 107 minutes, 22:59 to 00:46 | none | `standard` 66.9%, 61.0%; `shared` 75.1%, 69.5%; `staggered` 76.6%, 73.3%; `interrupted` 71.4%, 64.7% |
+| Later | **at the end** | **at the end** | **at the end** |
+
+The shares come from cases the judge chose and nobody had used before: 8 in stages 1 and 2, then 8 for each profile of
+the simulator. Every stage has its own starting policy and a harder simulator, so the shares of two stages cannot be compared.
+
+A RETURN is a formal refusal of a named candidate. Defects found earlier do not count: in stage 3 the slow plans for
+five systems, in stage 4 a crash on very late days and two faults in what the decision logic learns.
+
+**Model spend per seat:** **at the end**, from `usage.json`.
 
 Times come from the commits: from the setup commit, or the end of the stage before, to the recorded
 verdict. In stage 1, every endpoint was on the main branch after 12 minutes.
