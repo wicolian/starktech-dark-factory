@@ -53,7 +53,7 @@ def plant(src, file, old, new):
 def main(FAULTS=FAULTS, command=None):
     """command(names) gives the probe command for the names of a fault, without address and options."""
     command = command or (lambda names: [[sys.executable, os.path.join(HERE, "probes.py"), "--only", names]])
-    ap = argparse.ArgumentParser(); ap.add_argument("stage"); ap.add_argument("scratch"); ap.add_argument("--port", type=int, default=20202); ap.add_argument("--only"); ap.add_argument("--stage1")
+    ap = argparse.ArgumentParser(); ap.add_argument("stage"); ap.add_argument("scratch"); ap.add_argument("--port", type=int, default=20202); ap.add_argument("--only"); ap.add_argument("--stage1"); ap.add_argument("--stage2")
     a = ap.parse_args(); caught, missed = 0, []
     pick = [int(x) for x in a.only.split(",")] if a.only else range(len(FAULTS))
     stamp = f"{os.getpid()}"
@@ -81,6 +81,7 @@ def main(FAULTS=FAULTS, command=None):
                 except OSError: time.sleep(.05)
             else: missed.append(f"{i} {name} (does not start)"); print(f"BROKEN {i} {name}"); continue
             if a.stage1: more += ["--stage1", a.stage1]
+            if a.stage2: more += ["--stage2", a.stage2]
             runs = [subprocess.run([*c, *(more if "dashboard.py" not in c[1] else []), f"http://127.0.0.1:{a.port}"], capture_output=True, text=True) for c in command(probes)]
         finally:
             stop()

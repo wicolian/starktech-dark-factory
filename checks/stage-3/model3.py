@@ -108,13 +108,47 @@ class Model(model2.Model):
     def text(self, dep, q, ups):
         return self.releases[q][ups[q]] if q in ups else self.deps[dep]["runs"][q]
 
+    def domains(self, dep, day, ups, p, adv):
+        """What each package may move to (None: it stays) so that adv closes on p, with every choice that has no partner
+        on some requirement struck out until nothing changes; None when nothing is left for some package. A package in ups stays there."""
+        e, runs = p[0], self.deps[dep]["runs"]; mine = [q for q in runs if q[0] == e]
+        dom = {q: [None] + ([] if q in ups else self.allowed(dep, q, day)) for q in mine}; dom[p] = [k for k in dom[p][1:] if self.closes(p, k, adv)]
+        at = {q: ups.get(q, key(e, runs[q])) for q in mine}; rule = {}      # rule[q, choice] = requirements of that choice
+        fits = lambda o, rng, k: self.fits(o, at[o] if k is None else k, rng)
+        idle = lambda q, k: k is None and q not in ups
+        links = {q: set() for q in mine}
+        for q in mine:
+            for k in dom[q]:
+                rule[q, k] = [(o, rng) for o, rng in self.needs.get((q, at[q] if k is None else k), ())]
+                if not idle(q, k) and any(o not in runs for o, _ in rule[q, k]): rule[q, k] = None; continue
+                for o, _ in rule[q, k]:
+                    if o in runs: links[q].add(o); links[o].add(q)
+            dom[q] = [k for k in dom[q] if rule[q, k] is not None]
+        def good(q, k, o, m):
+            return all(x != o or idle(q, k) and idle(o, m) or fits(o, rng, m) for x, rng in rule[q, k]) and \
+                all(x != q or idle(q, k) and idle(o, m) or fits(q, rng, k) for x, rng in rule[o, m])
+        todo = set(mine)
+        while todo:
+            o = todo.pop()
+            for q in links[o]:
+                left = [k for k in dom[q] if any(good(q, k, o, m) for m in dom[o])]
+                if len(left) < len(dom[q]): dom[q] = left; todo.add(q)
+                if not left: return None
+        return dom
+
+    def fits(self, q, k, rng):
+        x = (q[0], k, rng["introduced"], rng["fixed"])
+        if x not in self.FITS: self.FITS[x] = (rng["introduced"] is None or k >= key(q[0], rng["introduced"])) and (rng["fixed"] is None or k < key(q[0], rng["fixed"]))
+        return self.FITS[x]
+
+    FITS = {}
+
     def sets(self, dep, day, ups, p, adv, taken, left, most=99):
         """Yields sets {package: key} that close adv on p, may join ups (the deployment's upgrades so far) and need at most
         `left` slots beyond `taken`. Only forced upgrades are added, so every allowed set contains one that is yielded."""
-        free = {}
-        def allowed(q):
-            if q not in free: free[q] = self.allowed(dep, q, day)
-            return free[q]
+        if not self.allowed(dep, p, day): return
+        dom = self.domains(dep, day, ups, p, adv)
+        if dom is None: return
         cost = lambda new: len({(q, k, dep if q[0] == "plain" else None) for q, k in new.items()} - taken)
         dead = set()
         def go(new):
@@ -128,9 +162,9 @@ class Model(model2.Model):
             if q not in self.deps[dep]["runs"]: return
             for x in (who, q):
                 if x not in ups and x not in new:
-                    for k in allowed(x): yield from go({**new, x: k})
-        for k in allowed(p):
-            if self.closes(p, k, adv): yield from go({p: k})
+                    for k in dom[x]:
+                        if k is not None: yield from go({**new, x: k})
+        for k in dom[p]: yield from go({p: k})
 
     looked = 0
 
