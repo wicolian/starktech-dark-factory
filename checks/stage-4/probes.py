@@ -296,6 +296,7 @@ def accept_list():
 @probe("section 3, Days: a day is any integer from 0: plans on very large days, with earlier plans shown, failed and unanswered")
 def large_days():
     for top in (10 ** 6, 10 ** 9, 2 ** 32 + 5, 2 ** 53 - 1000):
+        base(("d1", "1.0.0", 0)); t = time.monotonic(); first = ok(plan(top, 1), 201, f"section 3: a first plan on day {top}")["plan"]["upgrades"]; eq([len(first), time.monotonic() - t < 1], [1, True], f"section 3: a first plan on day {top}: the one due, within 1 s")
         base(("d1", "1.0.0", 0), ("d2", "1.0.0", 0), ("d10", "1.0.0", 0)); took = []
         def go(day):
             t = time.monotonic(); got = plan(day, 3); took.append(time.monotonic() - t); return sorted(u["deployment_id"] for u in ok(got, 201, f"section 3: POST /plans on day {day}")["plan"]["upgrades"])
