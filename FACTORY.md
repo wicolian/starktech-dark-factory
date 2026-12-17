@@ -1,11 +1,15 @@
 # The factory
 
-> Draft, written by the designer seat during the run. The team reviews and finishes it before
-> submission. Lines marked **at the end** wait for numbers we do not have yet.
+> Draft, written by the designer seat during the run. The run itself is over: four stages, all accepted.
+> Only people can finish this:
+>
+> - **Team name**, here and in line 3 of `README.md`.
+> - **Model spend per seat**, from `usage.json`, under "Time and spend".
+> - **The text in their own words.** Until then it is what the seats wrote about themselves.
 
 Five coding-agent seats share one chat room and one git repository. They turn a written set of
-requirements into a working service, one stage at a time. A person starts each stage and answers
-nothing after that. One seat checks everything and is the only one that can accept it.
+requirements into a working service, one stage at a time. A person sends one message at the start of the
+run and answers nothing after that. The lead opens each stage. One seat checks everything and is the only one that can accept it.
 
 ## The seats
 
@@ -41,7 +45,7 @@ check also needs Playwright with Chromium.
 6. **Replace the score runner** if your task has a score. `factory/checks/estimate.py` is written for
    this track's simulator, and `gate.sh --latency` uses it too. `container_check.sh` defaults to 2 CPUs, 3 GiB, 60 s to start and 1 s per
    answer; change these to your limits. The other checks need no change.
-7. **Start the stage** with one message to the lead that says where the requirements are.
+7. **Start the run** with one message to the lead that says where the requirements are.
 
 ## How a stage runs
 
@@ -212,7 +216,6 @@ becomes a check and a line in `LEARNING.md`.
 | 2 | 40 minutes, 20:30 to 21:10 | none | 62.2%, 53.7% |
 | 3 | 109 minutes, 21:10 to 22:59 | none | `standard` 70.9%, 61.7%; `shared` 79.3%, 67.1%; `staggered` 80.7%, 69.8% |
 | 4 | 107 minutes, 22:59 to 00:46 | none | `standard` 66.9%, 61.0%; `shared` 75.1%, 69.5%; `staggered` 76.6%, 73.3%; `interrupted` 71.4%, 64.7% |
-| Later | **at the end** | **at the end** | **at the end** |
 
 The shares come from cases the judge chose and nobody had used before: 8 in stages 1 and 2, then 8 for each profile of
 the simulator. Every stage has its own starting policy and simulator, so the shares of two stages cannot be compared.
@@ -220,7 +223,7 @@ the simulator. Every stage has its own starting policy and simulator, so the sha
 A RETURN is a formal refusal of a named candidate. Defects found earlier do not count: in stage 3 the slow plans for
 five systems, in stage 4 a crash on very late days and two faults in what the decision logic learns.
 
-**Model spend per seat:** **at the end**, from `usage.json`.
+**Model spend per seat:** to be filled in by the team, from `usage.json`.
 
 Times come from the commits: from the setup commit, or the end of the stage before, to the recorded
 verdict. In stage 1, every endpoint was on the main branch after 12 minutes.

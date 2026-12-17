@@ -1,6 +1,6 @@
 # Exposure: a service built by a software factory
 
-**Track:** Exposure. **Team:** filled in at the end.
+**Track:** Exposure. **Team:** to be filled in by the team.
 
 Five coding-agent seats built the service in this repository from a written set of requirements.
 The repository holds the service and the factory that made it.
