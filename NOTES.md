@@ -2,11 +2,49 @@
 
 Written by the band during the run. The lead owns the ledger; any seat may add a decision.
 
-## Requirement ledger (current stage)
+## Requirement ledger: stage 1
 
-| # | Requirement (short) | Source section | Owner module | Proof |
-|---|---|---|---|---|
+| # | Requirement (short) | Section | Owner module |
+|---|---|---|---|
+| R1 | What a deployment runs is its latest scan, nothing else changes it | 1.1 | state |
+| R2 | Exposed exactly while running the package inside one of the ranges | 1.2 | state, version |
+| R3 | Plan: in-window deployments, packages they run, newer released versions, at most `slots`, one per deployment and package | 1.3 | planner |
+| R4 | Fewer than `slots` only when nothing allowed would close an open exposure | 1.4 | planner |
+| R5 | Fix-by is set at opening and never changes | 1.5, 8, 9 | state |
+| R6 | Dockerfile, RUN.md, `-e PORT`, no network at run time, 2 vCPU, 3 GiB, healthy in 60 s | 2 | packaging |
+| R7 | 50 requests in flight, full data volume, 1 s per request (10 s reset and import) | 2 | http, all |
+| R8 | State survives a restart, including a hard kill; each sent response stays true | 2 | journal |
+| R9 | Day from the request; lower than the highest accepted is 409 stale_time; rises only with 200/201 | 3 | state, http |
+| R10 | Version grammar and numeric order; ranges; introduced older than fixed | 3 | version, wire |
+| R11 | Name and id grammar; string order | 3 | wire, state |
+| R12 | /health; error shape; 422 for malformed, missing, wrong type, out of range, unknown field; 404 for unknown path ids | 4 | http, wire |
+| R13 | Check order: token, permission, path ids, body, repeated key, stale_time, state | 4 | http |
+| R14 | Reset: validation, 204, replaces everything, invalid changes nothing | 4 | wire, state |
+| R15 | 401/403 and the caller table; another team's deployment is 404 | 5 | auth, http |
+| R16 | POST /tokens: role xor team_id, 404 team, 409 token_taken (ever held), old token unknown, token not echoed | 5 | auth |
+| R17 | POST /releases, 409 already_released | 6 | state |
+| R18 | POST /advisories, 1..10 ranges, bounds, 409 already_exists; exploited flag, 409 already_exploited; GET advisory | 7 | state |
+| R19 | Scans: replace all, duplicate package 422, unknown_release 409, package order, last_scan_day | 8 | state |
+| R20 | Changes: at least one field, new values from that day, open fix-by unchanged | 8 | state |
+| R21 | Exposure life cycle: opens by scan or publication, closes, reopens as new; fields; fix_by bands; overdue | 9 | state |
+| R22 | GET /exposures: order, team view, deployment_id, limit 1..500 default 100, after, has_more | 9 | state, http |
+| R23 | POST /plans: shape, slots 0..1000, one plan per day, 409 already_planned, changes nothing that runs | 10 | state, planner |
+| R24 | Weight and GET /summary as of the highest accepted day | 11 | state |
+| R25 | Idempotency-Key on every POST listed, 1..200 characters, scoped to the caller, first response replayed incl. refusals, 409 idempotency_key_reuse, before stale_time, across a restart | 12 | idempotency |
+| R26 | Export and import: everything, incl. completed responses; foreign document 422 and no change | 13 | transfer |
+| R27 | Planned quarters lose less than the starting policy on every quarter | 11, 14 | planner |
 
 ## Decisions
 
 Each line: time, seat, decision, reason, commit.
+
+- 19:55 lead: TypeScript on Node 24, run directly by Node's type stripping, no runtime dependencies. One event loop makes every request atomic, starts fast, meets the latency bound, needs no build step.
+- 19:55 lead: state in memory, one append-only journal written before each response, snapshot on reset and import. A write that reached the kernel survives a killed process (R8).
+- 19:55 lead: probes live in `checks/stage-N/`, outside the stage folder, so a new probe does not change the accepted tree.
+- 19:55 lead: R25, every answer given to a permitted caller with a valid key is stored, also 404, 409 and 422. Section 12 says a repeat returns the first response, "that includes a first response that was a refusal". The order of R13 still holds: an invalid body answers 422 before the key is looked up; 401 and 403 are never stored.
+- 19:55 lead: "same body" means the same JSON value (key order and whitespace do not matter).
+- 19:55 lead: POST /tokens with an unknown team_id is a state check (the id is in the body, not the path): after 422, the repeated key and stale_time, before token_taken.
+- 19:55 lead: GET /exposures: a malformed `limit` or `after` (422) is checked before the `deployment_id` lookup (404), as a body is before state. Unknown query parameters are ignored, section 4 only bans unknown body fields.
+- 19:55 lead: an exposure stays the same one when a scan moves the package to another version still inside the same advisory's ranges: rule 2 never stopped holding.
+- 19:55 lead: both fields of a range are required and may be null; a missing one is a missing field (422).
+- 19:55 lead: `windows` is returned in the order it was given.
