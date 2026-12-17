@@ -492,10 +492,11 @@ export class Fleet {
           version,
           day,
           yanked,
-          requires: requires.map(({ package: required, from, until }) => ({
+          requires: requires.map(({ package: required, range, from, until }) => ({
             pkg: packageIndex.get(required) ?? -1,
             from,
             until,
+            capped: range.fixed !== null,
           })),
         })),
       })),

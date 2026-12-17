@@ -15,7 +15,7 @@ function input(packages: Release[][], runs: (number | null)[]): PlannerInput {
     packages: packages.map((releases, p) => ({
       ecosystem: 'wren', name: `p${p}`, sharesSlot: true,
       releases: releases.map(({ requires, yanked = false }, r) => ({
-        version: `1.${r}.0`, day: 0, yanked, requires: requires.map(([pkg, from, until]): Requirement => ({ pkg, from, until })),
+        version: `1.${r}.0`, day: 0, yanked, requires: requires.map(([pkg, from, until]): Requirement => ({ pkg, from, until, capped: false })),
       })),
     })),
     deployments: [{
