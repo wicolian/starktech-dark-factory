@@ -1,4 +1,4 @@
-import { callerFor, Tokens } from './auth.ts';
+import { callerFor, teamOf, Tokens } from './auth.ts';
 import type { Caller } from './auth.ts';
 import { ApiError } from './errors.ts';
 import { Answers } from './idempotency.ts';
@@ -24,13 +24,24 @@ export interface Attempt {
 type Entry =
   | ['reset', ResetBody]
   | ['accepted', Attempt, WriteName, string, unknown, Upgrade[]?]
-  | ['refused', Attempt, number, string];
+  | ['refused', Attempt, number, string]
+  | ['upgraded'];
+
+/** Everything before this line was accepted and answered by a stage 1 service. */
+const UPGRADED = JSON.stringify(['upgraded'] satisfies Entry);
 
 interface Write {
   /** What the id in the path names, or 404; absent when the path has no id. */
   find?(fleet: Fleet, id: string): unknown;
   parse(body: unknown): { day: number };
-  prepare(state: Contents, found: never, body: never, decided?: Upgrade[]): PreparedWrite;
+  prepare(state: Contents, found: never, body: never, context: Context): PreparedWrite;
+}
+
+interface Context {
+  /** The team that asks, or null for the other roles. */
+  teamId: string | null;
+  /** The stored outcome of a plan that is replayed. */
+  decided?: Upgrade[];
 }
 
 const findAdvisory = (fleet: Fleet, id: string) => fleet.advisory(id);
@@ -42,6 +53,10 @@ const WRITES = {
   release: {
     parse: wire.parseRelease,
     prepare: ({ fleet }, _, body: wire.ReleaseBody) => fleet.release(body),
+  },
+  yank: {
+    parse: wire.parseYank,
+    prepare: ({ fleet }, _, body: wire.YankBody) => fleet.yank(body),
   },
   publish: {
     parse: wire.parseAdvisory,
@@ -62,9 +77,13 @@ const WRITES = {
     parse: wire.parseChange,
     prepare: ({ fleet }, deployment: Deployment, body: wire.ChangeBody) => fleet.change(deployment, body),
   },
+  freeze: {
+    parse: wire.parseFreeze,
+    prepare: ({ fleet }, _, body: wire.FreezeBody, { teamId }) => fleet.freeze(body, teamId),
+  },
   plan: {
     parse: wire.parsePlan,
-    prepare: ({ fleet }, _, body: wire.PlanBody, decided?: Upgrade[]) => fleet.plan(body, decided),
+    prepare: ({ fleet }, _, body: wire.PlanBody, { decided }) => fleet.plan(body, decided),
   },
   token: {
     parse: wire.parseToken,
@@ -133,18 +152,20 @@ export class Service {
     if (body.day < state.fleet.day) {
       throw new ApiError(409, 'stale_time', `day ${body.day} is before day ${state.fleet.day}`);
     }
-    const change = prepare(state, name, id, body);
+    const change = prepare(state, attempt, name, id, body);
     const entry: Entry = ['accepted', attempt, name, id, body];
     if (change.upgrades) entry.push(change.upgrades);
     this.#record(entry);
     return commit(state, attempt, body.day, change);
   }
 
-  /** Keeps a refusal as the first answer to its key, unless the key already has one. */
-  refuse(attempt: Attempt, answer: Answer): void {
-    if (this.#state.answers.find(attempt.caller, attempt.key)) return;
+  /** Keeps a refusal as the first answer to its key. A repeat of a request gets its first answer instead. */
+  refuse(attempt: Attempt, answer: Answer): Answer {
+    const first = this.#state.answers.find(attempt.caller, attempt.key);
+    if (first) return first.signature === attempt.signature ? first : answer;
     this.#record(['refused', attempt, answer.status, answer.body]);
     this.#state.answers.store(attempt.caller, attempt.key, attempt.signature, answer);
+    return answer;
   }
 
   reset(body: unknown): void {
@@ -157,7 +178,8 @@ export class Service {
 
   /** Builds the whole state aside first, so a refused document changes nothing. */
   import(document: unknown): void {
-    this.#replace(readDocument(document));
+    const { lines, stage1 } = readDocument(document);
+    this.#replace(stage1 ? [...lines, UPGRADED] : lines);
   }
 
   #replace(history: string[]): void {
@@ -183,28 +205,40 @@ function find({ fleet }: Contents, name: WriteName, id: string): unknown {
   return write.find?.(fleet, id);
 }
 
-function prepare(state: Contents, name: WriteName, id: string, body: unknown, decided?: Upgrade[]): PreparedWrite {
-  return WRITES[name].prepare(state, find(state, name, id) as never, body as never, decided);
+function prepare(
+  state: Contents, { caller }: Attempt, name: WriteName, id: string, body: unknown, decided?: Upgrade[],
+): PreparedWrite {
+  const context = { teamId: teamOf(caller), decided };
+  return WRITES[name].prepare(state, find(state, name, id) as never, body as never, context);
 }
 
-function commit(state: Contents, attempt: Attempt, day: number, change: PreparedWrite): Answer {
-  const answer = { status: change.status, body: JSON.stringify(change.commit()) };
+function commit(state: Contents, attempt: Attempt, day: number, change: PreparedWrite, form?: typeof stage1Form): Answer {
+  const answer = { status: change.status, body: JSON.stringify(change.commit(), form) };
   state.fleet.accept(day);
   state.answers.store(attempt.caller, attempt.key, attempt.signature, answer);
   return answer;
 }
 
-function replay(history: Iterable<string>): Contents {
+/** For JSON.stringify: an answer as stage 1 gave it, before packages had an ecosystem. */
+function stage1Form(field: string, value: unknown): unknown {
+  return field === 'ecosystem' ? undefined : value;
+}
+
+function replay(history: string[]): Contents {
   let state = new Contents();
-  for (const line of history) {
+  const upgradedAt = history.lastIndexOf(UPGRADED);
+  for (const [index, line] of history.entries()) {
     const entry = JSON.parse(line) as Entry;
     if (entry[0] === 'reset') {
       state = new Contents(wire.parseReset(entry[1]));
     } else if (entry[0] === 'accepted') {
       const [, attempt, name, id, raw, upgrades] = entry;
       const body = WRITES[name].parse(raw);
-      commit(state, attempt, body.day, prepare(state, name, id, body, upgrades));
-    } else {
+      const decided = upgrades?.map(({ deployment_id, ecosystem = 'plain', package: name, version }) =>
+        ({ deployment_id, ecosystem, package: name, version }));
+      const form = index < upgradedAt ? stage1Form : undefined;
+      commit(state, attempt, body.day, prepare(state, attempt, name, id, body, decided), form);
+    } else if (entry[0] === 'refused') {
       const [, { caller, key, signature }, status, body] = entry;
       state.answers.store(caller, key, signature, { status, body });
     }

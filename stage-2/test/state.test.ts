@@ -3,7 +3,7 @@ import { after, test } from 'node:test';
 import { Journal } from '../src/journal.ts';
 import { Fleet } from '../src/state.ts';
 import type { PreparedWrite } from '../src/state.ts';
-import { inRanges } from '../src/version.ts';
+import { inRanges } from '../src/versions/index.ts';
 import { newFolder, SETUP, start } from './client.ts';
 
 const stops: (() => void)[] = [];
@@ -24,10 +24,10 @@ function accept(fleet: Fleet, day: number, write: PreparedWrite): any {
 
 const exposures = (fleet: Fleet): any[] => (fleet.listExposures({ teamId: null, limit: 500 }) as any).exposures;
 const release = (fleet: Fleet, name: string, version: string, day: number) =>
-  accept(fleet, day, fleet.release({ package: name, version, day }));
+  accept(fleet, day, fleet.release({ ecosystem: 'plain', package: name, version, day }));
 const scan = (fleet: Fleet, id: string, runs: Record<string, string>, day: number) =>
   accept(fleet, day, fleet.scan(fleet.deployment(id), {
-    day, packages: Object.entries(runs).map(([name, version]) => ({ package: name, version })),
+    day, packages: Object.entries(runs).map(([name, version]) => ({ ecosystem: 'plain', package: name, version })),
   }));
 
 test('a scan touches only what it changed', () => {
@@ -36,7 +36,7 @@ test('a scan touches only what it changed', () => {
   release(fleet, 'other', '1.0.0', 0);
   for (const [advisory_id, name] of [['A1', 'libz'], ['A2', 'other']]) {
     const ranges = [{ introduced: '1.0.0', fixed: '1.2.0' }];
-    accept(fleet, 0, fleet.publish({ advisory_id, package: name, ranges, severity: 75, likelihood: 0, day: 0 }));
+    accept(fleet, 0, fleet.publish({ advisory_id, ecosystem: 'plain', package: name, ranges, severity: 75, likelihood: 0, day: 0 }));
   }
   const open = () => exposures(fleet).map((e) => [e.advisory_id, e.version, e.opened_day, e.fix_by]);
 
@@ -90,7 +90,7 @@ test('the open exposures equal a full recomputation after every step', () => {
         const id = `A${(advisories.length * 7) % 101}`;
         advisories.push({ id, name, ranges: [range] });
         accept(fleet, day, fleet.publish(
-          { advisory_id: id, package: name, ranges: [range], severity: random(101), likelihood: 0, day }));
+          { advisory_id: id, ecosystem: 'plain', package: name, ranges: [range], severity: random(101), likelihood: 0, day }));
       } else {
         const id = random(2) ? 'd1' : 'd2';
         const next: Record<string, string> = {};
@@ -107,7 +107,7 @@ test('the open exposures equal a full recomputation after every step', () => {
       for (const [id, packages] of runs) {
         for (const advisory of advisories) {
           const version = packages[advisory.name];
-          if (version === undefined || !inRanges(version, advisory.ranges)) continue;
+          if (version === undefined || !inRanges('plain', version, advisory.ranges)) continue;
           const key = `${id}/${advisory.id}`;
           const before = open.get(key);
           if (before && before.version !== version) seen.moved++;
@@ -134,7 +134,7 @@ test('a scan and a change answer with the whole record', async () => {
   const packages = ['zeta', 'alpha', 'mid'].map((name) => ({ package: name, version: '1.0.0' }));
   const deployment = {
     deployment_id: 'd1', team_id: 't1', criticality: 3, windows: [3, 0],
-    packages: [packages[1], packages[2], packages[0]], last_scan_day: 4,
+    packages: [packages[1], packages[2], packages[0]].map((p) => ({ ecosystem: 'plain', ...p })), last_scan_day: 4,
   };
   assert.deepEqual(await client.post('/deployments/d1/scans', 'scanner', { day: 4, packages }),
     { status: 200, body: { deployment } });
@@ -156,14 +156,14 @@ test('a plan uses the windows a change gave', async () => {
   await client.post('/deployments/d1/changes', 'ops', { day: 0, windows: [1] });
   const upgrades = async (day: number) => (await client.post('/plans', 'ops', { day, slots: 1 })).body.plan.upgrades;
   assert.deepEqual(await upgrades(0), []);
-  assert.deepEqual(await upgrades(1), [{ deployment_id: 'd1', package: 'libz', version: '2.0.0' }]);
+  assert.deepEqual(await upgrades(1), [{ deployment_id: 'd1', ecosystem: 'plain', package: 'libz', version: '2.0.0' }]);
 });
 
 test('an advisory is published once, flagged once and read by ops only', async () => {
   const { client } = await fresh();
   const ranges = [{ introduced: '1.0.0', fixed: null }];
   const body = { advisory_id: 'A1', package: 'libz', ranges, severity: 75, likelihood: 120 };
-  const { day, ...advisory } = { ...body, published_day: 3, exploited_day: null as number | null, day: 3 };
+  const { day, ...advisory } = { ...body, ecosystem: 'plain', published_day: 3, exploited_day: null as number | null, day: 3 };
   assert.deepEqual(await client.post('/advisories', 'feed', { ...body, day }), { status: 201, body: { advisory } });
   const again = await client.post('/advisories', 'feed', { ...body, severity: 1, day });
   assert.deepEqual([again.status, again.body.error.code], [409, 'already_exists']);
@@ -185,7 +185,7 @@ test('a restart keeps the plan that was answered, also when the planner would no
   await client.post('/releases', 'feed', { package: 'libz', version: '1.0.0', day: 0 });
   await client.post('/plans', 'ops', { day: 1, slots: 2 }, 'p');
   // The same history with a plan that no planner would make from it.
-  const upgrades = [{ deployment_id: 'd1', package: 'libz', version: '1.0.0' }];
+  const upgrades = [{ deployment_id: 'd1', ecosystem: 'plain', package: 'libz', version: '1.0.0' }];
   const { journal, snapshot, records } = Journal.open(folder);
   const line = JSON.parse(records.at(-1)!);
   line[5] = upgrades;

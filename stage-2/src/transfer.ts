@@ -1,7 +1,9 @@
 import { createHash } from 'node:crypto';
 import { ApiError } from './errors.ts';
 
-const FORMAT = 'exposure-state-1';
+const FORMAT = 'exposure-state-2';
+/** What the stage 1 service wrote: the same document around the lines of its own history. */
+const STAGE_1_FORMAT = 'exposure-state-1';
 const CHUNK_BYTES = 1 << 20;
 
 /**
@@ -39,24 +41,25 @@ export class Ledger {
   }
 }
 
-/** The lines of an exported document; 422 for a document that is not a whole export. */
-export function readDocument(value: unknown): string[] {
+/** The lines of an exported document and whether stage 1 wrote it; 422 for a document that is not a whole export. */
+export function readDocument(value: unknown): { lines: string[]; stage1: boolean } {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) throw foreign();
   const { format, records, digest, ...rest } = value as Record<string, unknown>;
-  if (format !== FORMAT || !Array.isArray(records) || Object.keys(rest).length > 0) throw foreign();
-  const hash = newDigest();
+  if (format !== FORMAT && format !== STAGE_1_FORMAT) throw foreign();
+  if (!Array.isArray(records) || Object.keys(rest).length > 0) throw foreign();
+  const hash = newDigest(format);
   for (const line of records) {
     if (typeof line !== 'string') throw foreign();
     hash.update(line).update('\n');
   }
   if (hash.digest('hex') !== digest) throw foreign();
-  return records as string[];
+  return { lines: records, stage1: format === STAGE_1_FORMAT };
 }
 
 export function foreign(): ApiError {
   return new ApiError(422, 'validation_failed', 'not a document exported by this service');
 }
 
-function newDigest() {
-  return createHash('sha256').update(`${FORMAT}\n`);
+function newDigest(format = FORMAT) {
+  return createHash('sha256').update(`${format}\n`);
 }

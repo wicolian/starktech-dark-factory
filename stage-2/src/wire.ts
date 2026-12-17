@@ -4,8 +4,8 @@
  * state is for the state module.
  */
 import { invalid } from './errors.ts';
-import { compareVersions, parseVersion } from './version.ts';
-import type { Range } from './version.ts';
+import { compareVersions, ECOSYSTEMS, isVersion } from './versions/index.ts';
+import type { Ecosystem, Range } from './versions/index.ts';
 
 export interface TeamBody { team_id: string; token: string }
 export interface DeploymentBody {
@@ -18,17 +18,23 @@ export interface ResetBody {
 export type TokenBody =
   | { role: 'feed' | 'scanner'; token: string; day: number }
   | { team_id: string; token: string; day: number };
-export interface PackageVersion { package: string; version: string }
+/** A package is its ecosystem and its name together. */
+export interface PackageId { ecosystem: Ecosystem; package: string }
+export interface PackageVersion extends PackageId { version: string }
 export interface ReleaseBody extends PackageVersion { day: number }
-export interface AdvisoryBody {
-  advisory_id: string; package: string; ranges: Range[];
+export interface YankBody extends PackageVersion { day: number }
+export interface AdvisoryBody extends PackageId {
+  advisory_id: string; ranges: Range[];
   severity: number; likelihood: number; day: number;
 }
 export interface FlagBody { day: number }
 export interface ScanBody { day: number; packages: PackageVersion[] }
 export interface ChangeBody { day: number; criticality?: number; windows?: number[] }
+export interface FreezeBody { deployment_id: string; from: number; until: number; day: number }
 export interface PlanBody { day: number; slots: number }
-export interface ExposureQuery { deployment_id?: string; limit: number; after?: [string, string] }
+export interface ExposureQuery {
+  deployment_id?: string; ecosystem?: Ecosystem; limit: number; after?: [string, string];
+}
 
 const ID = /^[A-Za-z0-9_.:-]{1,64}$/;
 const PACKAGE = /^[a-z0-9][a-z0-9-]{0,63}$/;
@@ -80,7 +86,7 @@ function unique(values: Iterable<unknown>, at: string): void {
 const id = (x: unknown, at: string) => matching(x, at, ID, 'an id of 1 to 64 letters, digits or _.:-');
 const packageName = (x: unknown, at: string) =>
   matching(x, at, PACKAGE, 'a package name of 1 to 64 lower-case letters, digits or -, not starting with -');
-const day = (x: unknown) => integer(x, 'day', 0, MAX_DAY);
+const day = (x: unknown, at = 'day', min = 0) => integer(x, at, min, MAX_DAY);
 const criticality = (x: unknown, at: string) => integer(x, at, 1, 5);
 
 function token(x: unknown, at: string): string {
@@ -88,8 +94,22 @@ function token(x: unknown, at: string): string {
   return x;
 }
 
-function version(x: unknown, at: string): string {
-  if (typeof x !== 'string' || !parseVersion(x)) throw invalid(`${at} must be a version MAJOR.MINOR.PATCH`);
+function ecosystem(x: unknown, at: string): Ecosystem {
+  const known = ECOSYSTEMS.find((name) => name === x);
+  if (known === undefined) throw invalid(`${at} must be one of ${ECOSYSTEMS.join(', ')}`);
+  return known;
+}
+
+/** The package that `f` names; without an ecosystem it is in `plain`. `at` ends in a dot or is empty. */
+function packageId(f: Fields, at: string): PackageId {
+  return {
+    ecosystem: Object.hasOwn(f, 'ecosystem') ? ecosystem(f.ecosystem, `${at}ecosystem`) : 'plain',
+    package: packageName(f.package, `${at}package`),
+  };
+}
+
+function version(x: unknown, at: string, eco: Ecosystem): string {
+  if (typeof x !== 'string' || !isVersion(eco, x)) throw invalid(`${at} must be a ${eco} version`);
   return x;
 }
 
@@ -100,19 +120,19 @@ function windows(x: unknown, at: string): number[] {
   return days;
 }
 
-function range(x: unknown, at: string): Range {
+function range(x: unknown, at: string, eco: Ecosystem): Range {
   const f = object(x, at, ['introduced', 'fixed']);
-  const introduced = f.introduced === null ? null : version(f.introduced, `${at}.introduced`);
-  const fixed = f.fixed === null ? null : version(f.fixed, `${at}.fixed`);
-  if (introduced !== null && fixed !== null && compareVersions(introduced, fixed) >= 0) {
+  const introduced = f.introduced === null ? null : version(f.introduced, `${at}.introduced`, eco);
+  const fixed = f.fixed === null ? null : version(f.fixed, `${at}.fixed`, eco);
+  if (introduced !== null && fixed !== null && compareVersions(eco, introduced, fixed) >= 0) {
     throw invalid(`${at}.introduced must be older than fixed`);
   }
   return { introduced, fixed };
 }
 
-function packageVersion(x: unknown, at: string): PackageVersion {
-  const f = object(x, at, ['package', 'version']);
-  return { package: packageName(f.package, `${at}.package`), version: version(f.version, `${at}.version`) };
+function packageVersion(f: Fields, at: string): PackageVersion {
+  const id = packageId(f, at);
+  return { ...id, version: version(f.version, `${at}version`, id.ecosystem) };
 }
 
 // ---- requests ----
@@ -169,17 +189,20 @@ export function parseToken(x: unknown): TokenBody {
 }
 
 export function parseRelease(x: unknown): ReleaseBody {
-  const f = object(x, 'body', ['package', 'version', 'day']);
-  return { package: packageName(f.package, 'package'), version: version(f.version, 'version'), day: day(f.day) };
+  const f = object(x, 'body', ['package', 'version', 'day'], ['ecosystem']);
+  return { ...packageVersion(f, ''), day: day(f.day) };
 }
 
+export const parseYank: (x: unknown) => YankBody = parseRelease;
+
 export function parseAdvisory(x: unknown): AdvisoryBody {
-  const f = object(x, 'body', ['advisory_id', 'package', 'ranges', 'severity', 'likelihood', 'day']);
-  const ranges = list(f.ranges, 'ranges', range);
+  const f = object(x, 'body', ['advisory_id', 'package', 'ranges', 'severity', 'likelihood', 'day'], ['ecosystem']);
+  const named = packageId(f, '');
+  const ranges = list(f.ranges, 'ranges', (value, at) => range(value, at, named.ecosystem));
   if (ranges.length < 1 || ranges.length > 10) throw invalid('ranges must hold 1 to 10 ranges');
   return {
     advisory_id: id(f.advisory_id, 'advisory_id'),
-    package: packageName(f.package, 'package'),
+    ...named,
     ranges,
     severity: integer(f.severity, 'severity', 0, 100),
     likelihood: integer(f.likelihood, 'likelihood', 0, 1000),
@@ -193,8 +216,9 @@ export function parseFlag(x: unknown): FlagBody {
 
 export function parseScan(x: unknown): ScanBody {
   const f = object(x, 'body', ['day', 'packages']);
-  const packages = list(f.packages, 'packages', packageVersion);
-  unique(packages.map((p) => p.package), 'packages');
+  const packages = list(f.packages, 'packages', (value, at) =>
+    packageVersion(object(value, at, ['package', 'version'], ['ecosystem']), `${at}.`));
+  unique(packages.map((p) => `${p.ecosystem} ${p.package}`), 'packages');
   return { day: day(f.day), packages };
 }
 
@@ -205,6 +229,13 @@ export function parseChange(x: unknown): ChangeBody {
   if (Object.hasOwn(f, 'windows')) change.windows = windows(f.windows, 'windows');
   if (Object.keys(change).length === 1) throw invalid('body must have "criticality", "windows" or both');
   return change;
+}
+
+export function parseFreeze(x: unknown): FreezeBody {
+  const f = object(x, 'body', ['deployment_id', 'from', 'until', 'day']);
+  const today = day(f.day);
+  const from = day(f.from, 'from', today);
+  return { deployment_id: id(f.deployment_id, 'deployment_id'), from, until: day(f.until, 'until', from), day: today };
 }
 
 export function parsePlan(x: unknown): PlanBody {
@@ -228,6 +259,8 @@ export function parseExposureQuery(q: URLSearchParams): ExposureQuery {
     }
     query.after = [ids[0], ids[1]];
   }
+  const eco = q.get('ecosystem');
+  if (eco !== null) query.ecosystem = ecosystem(eco, 'ecosystem');
   const deployment = q.get('deployment_id');
   if (deployment !== null) query.deployment_id = deployment;
   return query;

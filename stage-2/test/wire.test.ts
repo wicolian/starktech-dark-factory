@@ -84,9 +84,9 @@ test('token names exactly one of role and team_id', () => {
 });
 
 test('release', () => {
-  const good = { package: 'libz', version: '1.2.0', day: 0 };
-  checkShape(wire.parseRelease, good);
-  checkShape(wire.parseRelease, { ...good, package: '0' + 'a'.repeat(63) });
+  const good = { ecosystem: 'plain', package: 'libz', version: '1.2.0', day: 0 };
+  checkShape(wire.parseRelease, good, ['ecosystem']);
+  checkShape(wire.parseRelease, { ...good, package: '0' + 'a'.repeat(63) }, ['ecosystem']);
   refusesValues(wire.parseRelease, good, 'package', BAD_NAMES);
   refusesValues(wire.parseRelease, good, 'version', BAD_VERSIONS);
   refusesValues(wire.parseRelease, good, 'day', NOT_DAYS);
@@ -95,9 +95,12 @@ test('release', () => {
 
 test('advisory', () => {
   const r = { introduced: '1.0.0', fixed: '1.2.0' };
-  const good = { advisory_id: 'CVE:1_a.b-c', package: 'libz', ranges: [r], severity: 100, likelihood: 1000, day: 3 };
-  checkShape(wire.parseAdvisory, good);
-  checkShape(wire.parseAdvisory, { ...good, severity: 0, likelihood: 0, ranges: Array(10).fill({ introduced: null, fixed: null }) });
+  const good = {
+    advisory_id: 'CVE:1_a.b-c', ecosystem: 'plain', package: 'libz', ranges: [r], severity: 100, likelihood: 1000, day: 3,
+  };
+  checkShape(wire.parseAdvisory, good, ['ecosystem']);
+  checkShape(wire.parseAdvisory,
+    { ...good, severity: 0, likelihood: 0, ranges: Array(10).fill({ introduced: null, fixed: null }) }, ['ecosystem']);
   refusesValues(wire.parseAdvisory, good, 'ranges', [
     [], Array(11).fill(r), null, r, [null], [{ introduced: '1.0.0' }], [{ fixed: '1.0.0' }], [{ ...r, x: 1 }],
     [{ introduced: '1.2.0', fixed: '1.2.0' }], [{ introduced: '1.10.0', fixed: '1.9.0' }], [{ introduced: '1.0', fixed: null }],
@@ -115,12 +118,12 @@ test('flag', () => {
 });
 
 test('scan', () => {
-  const p = { package: 'libz', version: '1.0.0' };
-  const good = { day: 4, packages: [p, { package: 'a', version: '0.0.1' }] };
+  const p = { ecosystem: 'plain', package: 'libz', version: '1.0.0' };
+  const good = { day: 4, packages: [p, { ecosystem: 'plain', package: 'a', version: '0.0.1' }] };
   checkShape(wire.parseScan, good);
   checkShape(wire.parseScan, { day: 4, packages: [] });
   refusesValues(wire.parseScan, good, 'packages', [
-    null, {}, 'x', [null], [{ package: 'libz' }], [{ ...p, x: 1 }], [p, p], [p, { ...p, version: '2.0.0' }],
+    null, {}, 'x', [null], [{ ecosystem: 'plain', package: 'libz' }], [{ ...p, x: 1 }], [p, p], [p, { ...p, version: '2.0.0' }],
     ...BAD_NAMES.map((name) => [{ ...p, package: name }]), ...BAD_VERSIONS.map((version) => [{ ...p, version }]),
   ]);
   refusesValues(wire.parseScan, good, 'day', NOT_DAYS);

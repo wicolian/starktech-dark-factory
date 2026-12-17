@@ -19,6 +19,8 @@ interface Request {
 interface Reply {
   status: number;
   body: string | Buffer | null;
+  /** In place of those of a JSON answer. */
+  headers?: Record<string, string>;
 }
 
 type Route = { method: 'GET' | 'POST'; path: RegExp } & (
@@ -48,6 +50,7 @@ const ROUTES: Route[] = [
   },
   { method: 'POST', path: /^\/tokens$/, allowed: ['ops'], write: 'token' },
   { method: 'POST', path: /^\/releases$/, allowed: ['feed'], write: 'release' },
+  { method: 'POST', path: /^\/yanks$/, allowed: ['feed'], write: 'yank' },
   { method: 'POST', path: /^\/advisories$/, allowed: ['feed'], write: 'publish' },
   { method: 'POST', path: /^\/advisories\/([^/]+)\/exploited$/, allowed: ['feed'], write: 'exploited' },
   {
@@ -69,14 +72,17 @@ const ROUTES: Route[] = [
     path: /^\/exposures$/,
     allowed: ['ops', 'team'],
     read: ({ fleet }, { teamId }, _, search) => {
-      const { deployment_id, limit, after } = parseExposureQuery(search);
+      const { deployment_id, ...filter } = parseExposureQuery(search);
       const deployment = deployment_id === undefined ? undefined : fleet.deployment(deployment_id, teamId);
-      return fleet.listExposures({ teamId, deployment, limit, after });
+      return fleet.listExposures({ teamId, deployment, ...filter });
     },
   },
+  { method: 'POST', path: /^\/freezes$/, allowed: ['team', 'ops'], write: 'freeze' },
   { method: 'POST', path: /^\/plans$/, allowed: ['ops'], write: 'plan' },
   { method: 'GET', path: /^\/summary$/, allowed: ['ops'], read: ({ fleet }) => fleet.summary() },
 ];
+
+const JSON_HEADERS = { 'Content-Type': 'application/json' };
 
 /** Idle connections stay open, so that a client's reused connection is never closed under it. */
 const KEEP_ALIVE_MS = 10 * 60 * 1000;
@@ -86,13 +92,13 @@ export function createHttpServer(service: Service): Server {
     const chunks: Buffer[] = [];
     incoming.on('data', (chunk: Buffer) => chunks.push(chunk));
     incoming.on('end', () => {
-      const { status, body } = respond(service, incoming, Buffer.concat(chunks));
+      const { status, body, headers = JSON_HEADERS } = respond(service, incoming, Buffer.concat(chunks));
       if (body === null) {
         outgoing.writeHead(status).end();
         return;
       }
       outgoing
-        .writeHead(status, { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body) })
+        .writeHead(status, { ...headers, 'Content-Length': Buffer.byteLength(body) })
         .end(body);
     });
   });
@@ -146,8 +152,7 @@ function write(service: Service, caller: Caller, request: Request, name: WriteNa
   } catch (error) {
     if (!(error instanceof ApiError)) throw error;
     const answer = refusal(error);
-    if (attempt) service.refuse(attempt, answer);
-    return answer;
+    return attempt ? service.refuse(attempt, answer) : answer;
   }
 }
 

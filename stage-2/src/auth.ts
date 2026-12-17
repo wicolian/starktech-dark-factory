@@ -13,6 +13,11 @@ export function callerFor(role: Role, teamId: string | null = null): Caller {
   return { role, teamId, key: teamId === null ? role : `${role}:${teamId}` };
 }
 
+/** The team's id in a caller's `key`, or null for the other roles. */
+export function teamOf(key: string): string | null {
+  return key.startsWith('team:') ? key.slice('team:'.length) : null;
+}
+
 export class Tokens {
   /** Every token ever given; the value is null once its caller has a newer one. */
   #holders = new Map<string, Caller | null>();

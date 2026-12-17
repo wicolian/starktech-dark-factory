@@ -2,35 +2,51 @@ import { ApiError } from './errors.ts';
 import { plan } from './planner/index.ts';
 import type { PlannedUpgrade, PlannerInput } from './planner/index.ts';
 import { fixDays, weightOf } from './risk.ts';
-import { compareVersions, inRanges } from './version.ts';
-import type { Range } from './version.ts';
+import { canonical, compareVersions, inRanges } from './versions/index.ts';
+import type { Ecosystem, Range } from './versions/index.ts';
 import type {
   AdvisoryBody,
   ChangeBody,
   FlagBody,
+  FreezeBody,
+  PackageId,
+  PackageVersion,
   PlanBody,
   ReleaseBody,
   ResetBody,
   ScanBody,
+  YankBody,
 } from './wire.ts';
 
 interface Release {
+  /** As it was released. */
   version: string;
   day: number;
+  yanked: boolean;
+  /** Where it stands in its package's `releases`. */
+  position: number;
 }
 
+/** Known from its first release or advisory on. */
 interface Package {
+  ecosystem: Ecosystem;
   name: string;
   /** Oldest version first. */
   releases: Release[];
-  /** Position of each version in `releases`. */
-  positions: Map<string, number>;
+  /** By canonical version, so that every way to write a version finds its release. */
+  byVersion: Map<string, Release>;
   advisories: Advisory[];
+}
+
+/** What a scan found: a release, and the version as the scan wrote it. */
+interface Installed {
+  release: Release;
+  version: string;
 }
 
 export interface Advisory {
   id: string;
-  package: string;
+  package: Package;
   ranges: Range[];
   severity: number;
   likelihood: number;
@@ -51,22 +67,22 @@ export interface Deployment {
   teamId: string;
   criticality: number;
   windows: number[];
-  /** Package name to version, in package order. */
-  runs: Map<string, string>;
+  /** In package order. */
+  runs: Map<Package, Installed>;
   lastScanDay: number | null;
+  freezes: { from: number; until: number }[];
   /** The open exposures, in advisory order. */
   exposures: Exposure[];
 }
 
-export interface Upgrade {
+export interface Upgrade extends PackageVersion {
   deployment_id: string;
-  package: string;
-  version: string;
 }
 
 export interface ExposureFilter {
   teamId: string | null;
   deployment?: Deployment;
+  ecosystem?: Ecosystem;
   limit: number;
   after?: [string, string];
 }
@@ -85,6 +101,7 @@ export class Fleet {
   #teams = new Set<string>();
   /** In id order. */
   #deployments = new Map<string, Deployment>();
+  /** By `nameOf`. */
   #packages = new Map<string, Package>();
   #advisories = new Map<string, Advisory>();
   #plans = new Map<number, { slots: number; upgrades: Upgrade[] }>();
@@ -101,6 +118,7 @@ export class Fleet {
         windows,
         runs: new Map(),
         lastScanDay: null,
+        freezes: [],
         exposures: [],
       });
     }
@@ -132,20 +150,39 @@ export class Fleet {
   // Writes
 
   release(body: ReleaseBody): PreparedWrite {
-    const { version, day } = body;
-    const known = this.#packages.get(body.package);
-    if (known?.positions.has(version)) {
-      throw new ApiError(409, 'already_released', `${body.package} ${version} is already released`);
+    const { ecosystem, version, day } = body;
+    if (this.#released(body)) {
+      throw new ApiError(409, 'already_released', `${nameOf(body)} ${version} is already released`);
     }
     return {
       status: 201,
       commit: () => {
-        const pkg = known ?? this.#addPackage(body.package);
-        const at = firstIndex(pkg.releases.length, (i) => compareVersions(pkg.releases[i].version, version) > 0);
-        pkg.releases.splice(at, 0, { version, day });
-        for (let i = at; i < pkg.releases.length; i++) pkg.positions.set(pkg.releases[i].version, i);
-        for (const advisory of pkg.advisories) advisory.covers.splice(at, 0, inRanges(version, advisory.ranges));
-        return { release: { package: pkg.name, version, day } };
+        const pkg = this.#package(body);
+        const { releases } = pkg;
+        const at = firstIndex(releases.length, (i) => compareVersions(ecosystem, releases[i].version, version) > 0);
+        const release = { version, day, yanked: false, position: at };
+        releases.splice(at, 0, release);
+        pkg.byVersion.set(canonical(ecosystem, version), release);
+        for (let i = at + 1; i < releases.length; i++) releases[i].position = i;
+        for (const advisory of pkg.advisories) {
+          advisory.covers.splice(at, 0, inRanges(ecosystem, version, advisory.ranges));
+        }
+        return { release: { ecosystem, package: pkg.name, version, day } };
+      },
+    };
+  }
+
+  yank(body: YankBody): PreparedWrite {
+    const release = this.#released(body);
+    if (!release) throw unknownRelease(body);
+    if (release.yanked) {
+      throw new ApiError(409, 'already_yanked', `${nameOf(body)} ${release.version} is already yanked`);
+    }
+    return {
+      status: 200,
+      commit: () => {
+        release.yanked = true;
+        return { yank: { ecosystem: body.ecosystem, package: body.package, version: release.version, day: body.day } };
       },
     };
   }
@@ -157,27 +194,25 @@ export class Fleet {
     return {
       status: 201,
       commit: () => {
-        const pkg = this.#packages.get(body.package);
+        const pkg = this.#package(body);
         const advisory: Advisory = {
           id: body.advisory_id,
-          package: body.package,
+          package: pkg,
           ranges: body.ranges,
           severity: body.severity,
           likelihood: body.likelihood,
           publishedDay: body.day,
           exploitedDay: null,
-          covers: pkg ? pkg.releases.map((r) => inRanges(r.version, body.ranges)) : [],
+          covers: pkg.releases.map((r) => inRanges(pkg.ecosystem, r.version, body.ranges)),
         };
         this.#advisories.set(advisory.id, advisory);
-        if (pkg) {
-          pkg.advisories.push(advisory);
-          for (const deployment of this.#deployments.values()) {
-            const version = deployment.runs.get(pkg.name);
-            if (version === undefined || !advisory.covers[pkg.positions.get(version)!]) continue;
-            const list = deployment.exposures;
-            const at = firstIndex(list.length, (i) => list[i].advisory.id > advisory.id);
-            list.splice(at, 0, openExposure(advisory, body.day));
-          }
+        pkg.advisories.push(advisory);
+        for (const deployment of this.#deployments.values()) {
+          const installed = deployment.runs.get(pkg);
+          if (!installed || !advisory.covers[installed.release.position]) continue;
+          const list = deployment.exposures;
+          const at = firstIndex(list.length, (i) => list[i].advisory.id > advisory.id);
+          list.splice(at, 0, openExposure(advisory, body.day));
         }
         return advisoryView(advisory);
       },
@@ -198,29 +233,27 @@ export class Fleet {
   }
 
   scan(deployment: Deployment, body: ScanBody): PreparedWrite {
-    for (const item of body.packages) {
-      if (!this.#packages.get(item.package)?.positions.has(item.version)) {
-        throw new ApiError(409, 'unknown_release', `${item.package} ${item.version} has not been released`);
-      }
-    }
+    const found = body.packages.map((item): [Package, Installed] => {
+      const release = this.#released(item);
+      if (!release) throw unknownRelease(item);
+      return [this.#packages.get(nameOf(item))!, { release, version: item.version }];
+    });
     return {
       status: 200,
       commit: () => {
-        const items = [...body.packages].sort((a, b) => compareText(a.package, b.package));
         const before = deployment.runs;
-        const runs = new Map(items.map((item) => [item.package, item.version]));
+        const runs = new Map(found.sort(([a], [b]) => comparePackages(a, b)));
         deployment.runs = runs;
         deployment.lastScanDay = body.day;
-        const moved = items.filter((item) => before.get(item.package) !== item.version);
+        const kept = (pkg: Package) => before.get(pkg)?.release === runs.get(pkg)?.release;
+        const moved = found.filter(([pkg]) => !kept(pkg));
         if (moved.length > 0 || before.size !== runs.size) {
           const open = new Map(deployment.exposures.map((exposure) => [exposure.advisory, exposure]));
           // A package that kept its version kept its exposures: publish opens new ones as they come.
-          const exposures = deployment.exposures.filter(({ advisory }) => before.get(advisory.package) === runs.get(advisory.package));
-          for (const item of moved) {
-            const pkg = this.#packages.get(item.package)!;
-            const position = pkg.positions.get(item.version)!;
+          const exposures = deployment.exposures.filter(({ advisory }) => kept(advisory.package));
+          for (const [pkg, { release }] of moved) {
             for (const advisory of pkg.advisories) {
-              if (advisory.covers[position]) exposures.push(open.get(advisory) ?? openExposure(advisory, body.day));
+              if (advisory.covers[release.position]) exposures.push(open.get(advisory) ?? openExposure(advisory, body.day));
             }
           }
           deployment.exposures = exposures.sort((a, b) => compareText(a.advisory.id, b.advisory.id));
@@ -237,6 +270,18 @@ export class Fleet {
         if (body.criticality !== undefined) deployment.criticality = body.criticality;
         if (body.windows !== undefined) deployment.windows = body.windows;
         return deploymentView(deployment);
+      },
+    };
+  }
+
+  /** `teamId` is the team that asks, or null for ops. */
+  freeze({ deployment_id, from, until, day }: FreezeBody, teamId: string | null): PreparedWrite {
+    const deployment = this.deployment(deployment_id, teamId);
+    return {
+      status: 201,
+      commit: () => {
+        deployment.freezes.push({ from, until });
+        return { freeze: { deployment_id, from, until, day } };
       },
     };
   }
@@ -258,7 +303,7 @@ export class Fleet {
 
   // Reads
 
-  listExposures({ teamId, deployment, limit, after }: ExposureFilter): object {
+  listExposures({ teamId, deployment, ecosystem, limit, after }: ExposureFilter): object {
     const exposures: object[] = [];
     for (const candidate of deployment ? [deployment] : this.#deployments.values()) {
       if (teamId !== null && candidate.teamId !== teamId) continue;
@@ -268,6 +313,7 @@ export class Fleet {
         ? firstIndex(list.length, (i) => list[i].advisory.id > after[1])
         : 0;
       for (let i = start; i < list.length; i++) {
+        if (ecosystem !== undefined && list[i].advisory.package.ecosystem !== ecosystem) continue;
         if (exposures.length === limit) return { exposures, has_more: true };
         exposures.push(this.#exposureView(candidate, list[i]));
       }
@@ -300,8 +346,9 @@ export class Fleet {
     return {
       deployment_id: deployment.id,
       advisory_id: advisory.id,
-      package: advisory.package,
-      version: deployment.runs.get(advisory.package),
+      ecosystem: advisory.package.ecosystem,
+      package: advisory.package.name,
+      version: deployment.runs.get(advisory.package)!.version,
       opened_day: openedDay,
       fix_by: fixBy,
       exploited: advisory.exploitedDay !== null,
@@ -309,41 +356,51 @@ export class Fleet {
     };
   }
 
-  /** A package exists from its first release on; advisories may have been waiting for it. */
-  #addPackage(name: string): Package {
-    const advisories = [...this.#advisories.values()].filter((advisory) => advisory.package === name);
-    const pkg: Package = { name, releases: [], positions: new Map(), advisories };
-    this.#packages.set(name, pkg);
+  /** The package an accepted release or advisory names, added when it is the first. */
+  #package(id: PackageId): Package {
+    const known = this.#packages.get(nameOf(id));
+    if (known) return known;
+    const pkg = { ecosystem: id.ecosystem, name: id.package, releases: [], byVersion: new Map(), advisories: [] };
+    this.#packages.set(nameOf(id), pkg);
     return pkg;
+  }
+
+  /** The release of that version, however it is written. */
+  #released(body: PackageVersion): Release | undefined {
+    return this.#packages.get(nameOf(body))?.byVersion.get(canonical(body.ecosystem, body.version));
   }
 
   #decide(body: PlanBody): Upgrade[] {
     const input = this.#plannerInput(body);
     return plan(input).map(({ deployment, pkg, release }: PlannedUpgrade) => ({
       deployment_id: input.deployments[deployment].id,
+      ecosystem: input.packages[pkg].ecosystem,
       package: input.packages[pkg].name,
       version: input.packages[pkg].releases[release].version,
     }));
   }
 
   #plannerInput({ day, slots }: PlanBody): PlannerInput {
-    const packages = [...this.#packages.values()].sort((a, b) => compareText(a.name, b.name));
-    const packageIndex = new Map(packages.map((pkg, index) => [pkg.name, index]));
+    const packages = [...this.#packages.values()].filter((pkg) => pkg.releases.length > 0).sort(comparePackages);
+    const packageIndex = new Map(packages.map((pkg, index) => [pkg, index]));
     const advisories = [...this.#advisories.values()].sort((a, b) => compareText(a.id, b.id));
     const advisoryIndex = new Map(advisories.map((advisory, index) => [advisory, index]));
     const deployments = [...this.#deployments.values()];
     return {
       day,
       slots,
-      packages: packages.map(({ name, releases }) => ({ name, releases })),
-      deployments: deployments.map(({ id, criticality, windows, runs }) => ({
+      packages: packages.map(({ ecosystem, name, releases }) => ({
+        ecosystem,
+        name,
+        sharesSlot: ecosystem !== 'plain',
+        releases,
+      })),
+      deployments: deployments.map(({ id, criticality, windows, runs, freezes }) => ({
         id,
         criticality,
         windows,
-        runs: Array.from(runs, ([name, version]) => {
-          const pkg = packageIndex.get(name)!;
-          return { pkg, release: packages[pkg].positions.get(version)! };
-        }),
+        runs: Array.from(runs, ([pkg, { release }]) => ({ pkg: packageIndex.get(pkg)!, release: release.position })),
+        freezes: freezes.filter(({ until }) => until >= day),
       })),
       advisories: advisories.map((advisory) => ({
         id: advisory.id,
@@ -375,7 +432,7 @@ export function deploymentView(deployment: Deployment): object {
       team_id: deployment.teamId,
       criticality: deployment.criticality,
       windows: deployment.windows,
-      packages: Array.from(deployment.runs, ([name, version]) => ({ package: name, version })),
+      packages: Array.from(deployment.runs, ([{ ecosystem, name }, { version }]) => ({ ecosystem, package: name, version })),
       last_scan_day: deployment.lastScanDay,
     },
   };
@@ -385,7 +442,8 @@ export function advisoryView(advisory: Advisory): object {
   return {
     advisory: {
       advisory_id: advisory.id,
-      package: advisory.package,
+      ecosystem: advisory.package.ecosystem,
+      package: advisory.package.name,
       ranges: advisory.ranges,
       severity: advisory.severity,
       likelihood: advisory.likelihood,
@@ -401,6 +459,19 @@ function openExposure(advisory: Advisory, day: number): Exposure {
 
 function notFound(kind: string, id: string): ApiError {
   return new ApiError(404, 'not_found', `no ${kind} ${id}`);
+}
+
+function unknownRelease(body: PackageVersion): ApiError {
+  return new ApiError(409, 'unknown_release', `${nameOf(body)} ${body.version} has not been released`);
+}
+
+/** Names a package in messages, and only that package: also its key. */
+function nameOf(id: PackageId): string {
+  return `${id.ecosystem} ${id.package}`;
+}
+
+function comparePackages(a: Package, b: Package): number {
+  return compareText(a.ecosystem, b.ecosystem) || compareText(a.name, b.name);
 }
 
 function compareText(a: string, b: string): number {
