@@ -58,7 +58,7 @@ Each line: time, seat, decision, reason, commit.
 - 20:05 builder: a missing or invalid Idempotency-Key is checked together with the body, after the path ids.
 - 20:06 designer: `POST /_test/import` blocks every other request while it runs: 0.86 s at the default load on a laptop, 2.2 to 5.2 s with every deployment scanned every day on one CPU (limit 10 s). Accepted by the lead, because it happens only on an explicit import.
 - 20:08 judge: port plan. 20200 reference model, 20201 candidate under probes, 20202 and 20203 planted faults, 20204 to 20209 estimator (`--port 20204 --jobs 3`).
-- 20:20 designer: a scan recomputes exposures only for packages it adds, moves or removes. An unchanged package keeps its exposures, because publication opens new ones as they come. Covered by a comparison with a full recomputation in `test/state.test.ts` (R2, R19, R21).
+- 20:14 designer: a scan recomputes exposures only for packages it adds, moves or removes. An unchanged package keeps its exposures, because publication opens new ones as they come. Covered by a comparison with a full recomputation in `test/state.test.ts` (R2, R19, R21).
 
 ## Next stage: clean-up found while reading the code
 
