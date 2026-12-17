@@ -656,6 +656,133 @@ limited to one CPU. Losses in millions; the safe version is 0bad61f.
   not fixable by any release. Typical case, 9312: 17.7 left, split 12.0, 1.3, 1.5, 3.0.
 - These seeds are now used up: the next confirmation needs fresh ones.
 
+## Planner evidence: stage 4 (optimizer)
+
+Score as before: the share of the starting policy's loss avoided, 0 to 100, per profile. Tuning seeds 1301-1312, selection
+seeds 2301-2312, offline on our own model. The planner is told only
+what the service has been told. On standard and interrupted 1301 the model gives exactly the loss of the live service of
+dfd412c: 95,263,446 and 144,062,910. That holds since a correction at 00:18: before it, the model did not count a scan dated the day of
+a plan as an answer to that plan, as the service does, and was off by 0.05%. Only the held-out table was played
+again after it; the other tables are from before. In the held-out quarters it moved no quarter by more than about 0.4 points.
+
+| Policy | standard: mean, worst | shared | staggered | interrupted | Kept |
+|---|---|---|---|---|---|
+| Starting policy of stage 4 | 0 | 0 | 0 | 0 | baseline |
+| Planner of stage 3 (tuning) | 63.6, 51.6 | 70.8, 58.2 | 70.9, 58.7 | 67.2, 55.7 | no |
+| And the chance that an upgrade without a scan was done (tuning) | 66.4 | 73.2 | 73.3 | 68.7 | yes |
+| And teams that have stopped, accepted exposures cost nothing, 3f9cf90 (tuning) | 66.2, 55.9 | 73.2, 61.5 | 73.4, 62.0 | 69.4, 58.6 | yes |
+| **And the record read correctly, 9a85dd9 (tuning)** | **65.8, 54.2** | **73.2, 61.8** | **73.4, 61.8** | **69.5, 59.0** | **candidate** |
+| Planner of stage 3 (selection) | 64.2, 49.0 | 73.4, 62.7 | 73.6, 63.8 | 69.1, 58.5 | |
+| 3f9cf90 (selection) | 67.3, 54.7 | 75.4, 64.9 | 76.1, 67.2 | 71.5, 61.6 | |
+| 9a85dd9 (selection) | 67.3, 54.0 | 75.5, 65.4 | 75.9, 66.5 | 71.6, 61.4 | |
+
+Against the stage 3 planner, 9a85dd9 gains 2.7 ± 0.2 in standard, 2.3 ± 0.2 in shared, 2.4 ± 0.1 in staggered and 2.4 ± 0.2
+in interrupted (mean and standard error of 24 pairs each), and is better in all 96.
+
+A small change moves single quarters by one or two points either way, so the mean of 12 quarters is only good to about 0.25.
+
+**What the correction cost.** 3f9cf90 counted one scan as evidence for every plan that had asked for the upgrade, and took a day on
+which the scanner reported nothing for a day on which every team had stopped. 9a85dd9 corrects both. It also looks back 60 days
+instead of 90, for speed, which costs nothing (+0.01 ± 0.01). Same quarters for both, 48 pairs per profile: tuning, selection and 24 more:
+
+| Profile | 3f9cf90 | 9a85dd9 | Difference, standard error |
+|---|---|---|---|
+| standard | 67.04 | 66.75 | −0.30 ± 0.09 |
+| shared | 74.27 | 74.27 | −0.01 ± 0.06 |
+| staggered | 74.80 | 74.71 | −0.09 ± 0.07 |
+| interrupted | 70.42 | 70.61 | +0.19 ± 0.08 |
+| all | | | −0.05 ± 0.04 |
+
+The loss in standard is real and not explained. The lead took the correction all the same (00:13): over all profiles the cost cannot be measured, and the
+old version believed 96% carried out where 15% was true, so it only does well while failures are as rare as in these quarters.
+
+**What is new** (`carried-out.ts`, `stops.ts`):
+
+- **Upgrades without an answer.** A team may fail to carry an upgrade out, and then no scan comes. A scan may also come days
+  late. The planner works out the chance that the upgrade was done from the service's own record: the share carried out so
+  far, and how long scans took. It then counts what another upgrade saves from the old release and from the new one, each by
+  its chance. The planner of stage 3 asked for every unreported upgrade again at full value. This is most of the gain.
+- **Teams that have stopped.** For each day and team, the chance that the team carried nothing out, given that day and those around
+  it. How often teams stop and for how long is learned from the same record. An upgrade for a team that has likely stopped
+  saves little today and waits for a likelier day. Worth 0.7 points (tuning) and 1.1 (selection) in `interrupted`, nothing elsewhere.
+- **Accepted exposures cost nothing until the day after the acceptance ends**, as R56 says. No measurable gain: without it,
+  67.3, 75.4, 75.8 and 71.5 on the selection seeds.
+
+**The starting guesses** are nine of ten upgrades carried out, nine of ten changes reported the next day, and one stop in a hundred days
+lasting three. The first two count as ten upgrades seen and the last as one stop, so the record soon replaces them.
+
+**How much better knowledge would help** (tuning, not a possible policy): knowing which upgrades were done gives 66.1, 73.2, 73.5
+and 69.5, the same as the estimate. Also knowing each morning which teams have stopped gives 70.7 in `interrupted`, 1.3 more.
+
+**No gain**, each tried alone:
+
+| Change | standard | shared | staggered | interrupted | Against |
+|---|---|---|---|---|---|
+| A simple rule for stops in place of the learned one (selection) | 67.2 | 75.2 | 76.0 | 71.3 | 67.2, 75.5, 75.9, 71.5 |
+| A later visit counts only the share that is carried out (tuning) | 66.0 | 73.2 | 73.4 | 69.4 | 66.1, 73.2, 73.3, 69.5 |
+| Upgrades for advisories that may soon be exploited, 2 days ahead of the flag (tuning) | 65.9 | 73.0 | 73.2 | 69.5 | 66.2, 73.2, 73.4, 69.4 |
+| The same, 5 days ahead (tuning) | 66.0 | 72.9 | 73.4 | 69.2 | 66.2, 73.2, 73.4, 69.4 |
+
+Differences below 0.3 in this table are within what chance gives on 12 quarters.
+
+**What is left to win:**
+
+- **Wider sets.** Sets of up to 10 upgrades gave +0.26 ± 0.08 over 97 pairs, nearly all from 3 of 12 seeds. Not taken, for the time they
+  need on one CPU.
+- **Which teams have stopped today**, at most 1.3 points in `interrupted`. The service learns it a day late at best.
+- **Why standard lost 0.3** with the correction, see above.
+
+### Held-out quarters: dfd412c, seeds 9501-9508
+
+The planner of dfd412c is that of 9a85dd9. Chosen before any result and played offline after the commit was named, then once more with the
+corrected model, which is this table. Losses in millions. The first time the means were 69.6, 76.1, 77.6 and 72.6.
+
+| Profile | Seed | Starting policy | stage 3 planner | 9a85dd9 | Score stage 3 planner | Score 9a85dd9 |
+|---|---|---|---|---|---|---|
+| standard | 9501 | 186.2 | 62.9 | 58.3 | 66.2 | 68.7 |
+| standard | 9502 | 247.3 | 61.0 | 56.4 | 75.3 | 77.2 |
+| standard | 9503 | 243.8 | 93.3 | 85.7 | 61.7 | 64.8 |
+| standard | 9504 | 340.8 | 92.6 | 86.1 | 72.8 | 74.7 |
+| standard | 9505 | 289.8 | 122.7 | 113.9 | 57.7 | 60.7 |
+| standard | 9506 | 132.6 | 49.7 | 45.9 | 62.5 | 65.4 |
+| standard | 9507 | 306.0 | 113.2 | 102.3 | 63.0 | 66.6 |
+| standard | 9508 | 567.0 | 133.1 | 121.5 | 76.5 | 78.6 |
+| **standard** | **mean, worst** | 289.2 | 91.1 | 83.8 | 67.0, 57.7 | **69.6, 60.7** |
+| shared | 9501 | 294.5 | 74.5 | 71.9 | 74.7 | 75.6 |
+| shared | 9502 | 313.1 | 57.7 | 51.7 | 81.6 | 83.5 |
+| shared | 9503 | 375.6 | 104.4 | 100.0 | 72.2 | 73.4 |
+| shared | 9504 | 459.0 | 83.5 | 75.8 | 81.8 | 83.5 |
+| shared | 9505 | 374.3 | 132.5 | 123.5 | 64.6 | 67.0 |
+| shared | 9506 | 157.9 | 47.1 | 42.5 | 70.1 | 73.1 |
+| shared | 9507 | 380.5 | 106.2 | 98.8 | 72.1 | 74.0 |
+| shared | 9508 | 678.8 | 150.3 | 147.8 | 77.9 | 78.2 |
+| **shared** | **mean, worst** | 379.2 | 94.5 | 89.0 | 74.4, 64.6 | **76.0, 67.0** |
+| staggered | 9501 | 279.9 | 68.7 | 61.6 | 75.4 | 78.0 |
+| staggered | 9502 | 294.6 | 60.9 | 52.1 | 79.3 | 82.3 |
+| staggered | 9503 | 355.7 | 89.5 | 80.7 | 74.8 | 77.3 |
+| staggered | 9504 | 461.5 | 89.7 | 85.8 | 80.6 | 81.4 |
+| staggered | 9505 | 365.3 | 121.1 | 112.3 | 66.9 | 69.3 |
+| staggered | 9506 | 167.4 | 47.1 | 41.2 | 71.9 | 75.4 |
+| staggered | 9507 | 369.0 | 99.8 | 94.6 | 72.9 | 74.4 |
+| staggered | 9508 | 655.2 | 127.9 | 114.9 | 80.5 | 82.5 |
+| **staggered** | **mean, worst** | 368.6 | 88.1 | 80.4 | 75.3, 66.9 | **77.6, 69.3** |
+| interrupted | 9501 | 311.1 | 88.1 | 81.4 | 71.7 | 73.8 |
+| interrupted | 9502 | 339.2 | 73.7 | 66.5 | 78.3 | 80.4 |
+| interrupted | 9503 | 390.8 | 124.8 | 117.7 | 68.1 | 69.9 |
+| interrupted | 9504 | 496.3 | 107.8 | 98.0 | 78.3 | 80.2 |
+| interrupted | 9505 | 388.9 | 148.9 | 144.7 | 61.7 | 62.8 |
+| interrupted | 9506 | 167.5 | 57.0 | 52.2 | 66.0 | 68.9 |
+| interrupted | 9507 | 403.2 | 132.9 | 126.1 | 67.0 | 68.7 |
+| interrupted | 9508 | 712.6 | 181.4 | 173.1 | 74.5 | 75.7 |
+| **interrupted** | **mean, worst** | 401.2 | 114.3 | 107.5 | 70.7, 61.7 | **72.6, 62.8** |
+
+Points gained over the stage 3 planner, better in all 32 quarters:
+
+- standard: gain over stage 3 planner +2.61, leave one out +2.47 to +2.72, worst +1.86, better in 8 of 8; score leave one out 68.3 to 70.9
+- shared: gain over stage 3 planner +1.67, leave one out +1.49 to +1.86, worst +0.37, better in 8 of 8; score leave one out 75.0 to 77.3
+- staggered: gain over stage 3 planner +2.27, leave one out +2.09 to +2.47, worst +0.84, better in 8 of 8; score leave one out 76.9 to 78.8
+- interrupted: gain over stage 3 planner +1.86, leave one out +1.71 to +1.97, worst +1.06, better in 8 of 8; score leave one out 71.4 to 74.0
+
 ## Planner evidence: stage 3 (optimizer)
 
 Score as before, per profile. Tuning seeds 1201-1212, selection seeds 2201-2212, offline on our own model.
