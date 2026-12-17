@@ -6,16 +6,17 @@ import { exposureWeight } from './weight.ts';
 type Exposure = PlannerInput['exposures'][number];
 
 /**
- * The starting policy: the heaviest exposure first, each closed by the oldest version that rule 3
- * allows to be added. The list is walked until a walk adds nothing. Then the first exposure that a
- * set of upgrades closes gets such a set with the fewest upgrades, and the walks begin again.
+ * The starting policy: a list of the open exposures that are not accepted on the day, heaviest first,
+ * each closed by the oldest version that rule 3 allows to be added. The list is walked until a walk
+ * adds nothing. Then the first exposure that a set of upgrades closes gets such a set with the fewest
+ * upgrades, and the walks begin again.
  */
 export function baselinePlan(input: PlannerInput): PlannedUpgrade[] {
   const plan = new Plan(input);
   const pkgOf = ({ advisory }: Exposure) => input.advisories[advisory].pkg;
   // Deployments and advisories are in id order, so a lower index is a lower id.
   const ranked = input.exposures
-    .filter((exposure) => plan.isFree(exposure.deployment, pkgOf(exposure)))
+    .filter((exposure) => exposure.acceptedUntil === null && plan.isFree(exposure.deployment, pkgOf(exposure)))
     .map((exposure) => ({ exposure, weight: exposureWeight(input, exposure, input.day) }))
     .sort(
       (a, b) =>

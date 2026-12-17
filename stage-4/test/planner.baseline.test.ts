@@ -37,13 +37,13 @@ function randomFleet(pick: (n: number) => number): PlannerInput {
       };
     }),
     deployments: runs.map((of, d) => ({
-      id: `d${d}`, criticality: 1 + pick(3), windows: pick(6) ? [3] : [4], runs: of,
+      id: `d${d}`, team: 0, lastScanDay: 0, criticality: 1 + pick(3), windows: pick(6) ? [3] : [4], runs: of,
       freezes: pick(8) ? [] : [{ from: 10, until: 10 }],
     })),
     advisories,
     exposures: runs.flatMap((of, deployment) => advisories.flatMap(({ pkg, covers }, advisory) => {
       const run = of.find((r) => r.pkg === pkg);
-      return run && covers[run.release] ? [{ deployment, advisory, openedDay: 0, fixBy: pick(20), acceptedUntil: null }] : [];
+      return run && covers[run.release] ? [{ deployment, advisory, openedDay: 0, fixBy: pick(20), acceptedUntil: pick(6) ? null : 10 + pick(3) }] : [];
     })),
     history: [],
   };
@@ -75,7 +75,7 @@ function follow(input: PlannerInput, choice: ReturnType<typeof baselinePlan>): {
   const weight = ({ deployment, advisory, fixBy }: PlannerInput['exposures'][number]) =>
     input.deployments[deployment].criticality * input.advisories[advisory].severity *
     (input.advisories[advisory].exploitedDay === null ? 1 : 10) * (input.day > fixBy ? 5 : 1);
-  const list = [...input.exposures].sort((a, b) =>
+  const list = input.exposures.filter(({ acceptedUntil }) => acceptedUntil === null).sort((a, b) =>
     weight(b) - weight(a) || a.deployment - b.deployment || a.advisory - b.advisory);
   const add = (d: number, set: Set_) => set.forEach(([pkg, release]) => plan.push({ deployment: d, pkg, release }));
   const closing = (x: typeof list[number], size: (n: number) => boolean) => setsOf(x.deployment).filter((set) =>

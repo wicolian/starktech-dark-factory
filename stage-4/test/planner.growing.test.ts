@@ -32,7 +32,8 @@ function randomInput(): PlannerInput {
   const runs = () => counts.map((count, pkg) => ({ pkg, release: pick(4) ? 0 : pick(count) }));
   const usual = runs();
   const deployments = Array.from({ length: DEPLOYMENTS }, (_, d) => ({
-    id: `d${d}`, criticality: 1, windows: [0], freezes: [], runs: d === 2 && pick(2) ? runs() : usual.map((run) => ({ ...run })),
+    id: `d${d}`, team: 0, lastScanDay: 0, criticality: 1, windows: [0], freezes: [],
+    runs: d === 2 && pick(2) ? runs() : usual.map((run) => ({ ...run })),
   }));
   return { day: 0, slots: 1 + pick(8), packages, deployments, advisories: [], exposures: [], history: [] };
 }
