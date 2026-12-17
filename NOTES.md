@@ -455,3 +455,105 @@ limited to one CPU. Losses in millions; the safe version is 0bad61f.
 - Worst case, 9308: 15.6 left, of which 8.5 is neither exploited nor overdue, 3.0 exploited, 1.1 overdue, 3.0
   not fixable by any release. Typical case, 9312: 17.7 left, split 12.0, 1.3, 1.5, 3.0.
 - These seeds are now used up: the next confirmation needs fresh ones.
+
+## Planner evidence: stage 3 (optimizer)
+
+Score as before, per profile. Tuning seeds 1201-1212, selection seeds 2201-2212, offline on our own model.
+With the planners of b7a818d the model gives exactly the live service's loss on shared 1201 (starting
+policy 414,161,200; ours 281,663,007) and staggered 1202 (307,647,152; 303,609,708). The first live check
+found that the model listed the exposures in another order; that is fixed.
+
+The candidate is 041e436. Its planner is that of 7dd967c: capped requirements (8baf9b6), then the bound on the search.
+
+What is new against stage 2: a candidate is a set of upgrades that must move together, with every
+deployment that can take it in the same slots. Sets are ranked by what they lose per slot by waiting.
+
+| Policy | standard: mean, worst | shared | staggered | Kept |
+|---|---|---|---|---|
+| Starting policy | 0 | 0 | 0 | baseline |
+| Stage 2 ranking of single upgrades, sets only to fill up (tuning, 8 seeds) | 16.6, 1.6 | 15.6, 3.3 | 12.8, 1.3 | no |
+| Sets of upgrades, 6912acc (tuning) | 70.8, 60.9 | 79.7, 71.2 | 81.1, 74.8 | safe version |
+| And a price on capped requirements, 8baf9b6, search without a bound (tuning) | 71.5, 62.3 | 79.9, 71.3 | 81.6, 75.4 | yes |
+| **And the bound, 7dd967c (tuning)** | **71.5, 62.3** | **80.0, 71.4** | **81.6, 75.4** | **candidate** |
+| 6912acc (selection) | 67.5, 53.9 | 78.2, 67.8 | 79.8, 69.3 | |
+| 8baf9b6 (selection) | 68.3, 56.4 | 78.5, 68.1 | 80.1, 70.4 | |
+
+- **Capped requirements** (the lead's idea): a release that requires another package below some version stands in
+  the way of that package's next fix. It counts as if the next advisories on that package stayed open, at
+  the pace the feed has shown. That takes no new constant; a third and three times the weight scored the same.
+- **What limits the score is slots.** On standard 1202, 1204 and 1211, 25% more slots would gain 6 to 11 points, and
+  releases that require nothing 10 to 18. See also the builder's table above.
+- **No gain worth the code**, each tried alone against the set planner on the 12 standard tuning seeds (70.8):
+
+| Change | Mean |
+|---|---|
+| Rank again after each set, by new slots only | 70.8 |
+| Choose the set that saves the most over the whole fleet | 70.7 to 71.1; shared 79.6 against 79.7 |
+| Choose plain sets by savings less the price of their slots | 70.5 to 70.8 |
+| A plan's worth fades 3% or 7% a day instead of 5% | 70.7, 70.7 |
+| All later slots count, not 80% | 70.8 |
+| Sets of up to 8 upgrades instead of 5 | 70.8 |
+| Larger sets wait longer, or less long (against 71.46 with capped requirements) | 70.3, 71.4 |
+
+- **Not tested on their own:** rarely run packages, and exposures open 14 days or more.
+
+**The search has a bound** (`groups.ts`). Without one, 5 deployments with 30 packages tied together tightly took over
+10 s for the list of candidates alone. The search now looks only at packages tied to each other, deployments that run
+the same releases of them share the answer, and all searches of a plan share 1 million steps, at most 5,000 for one.
+Those with the most to save go first. Tuning seeds, mean:
+
+| Bound for a plan | standard: mean, worst | shared | staggered |
+|---|---|---|---|
+| None | 71.46, 62.3 | 79.93, 71.3 | 81.63, 75.4 |
+| 2 million | 71.43, 62.3 | 79.95, 71.3 | 81.63, 75.4 |
+| **1 million** | **71.47, 62.3** | **79.98, 71.4** | **81.61, 75.4** |
+| 0.5 million | 71.42, 62.3 | 79.87, 70.5 | 81.45, 74.4 |
+| 1 million, selection seeds | 68.24, 56.4 | 78.53, 68.1 | 80.06, 70.4 |
+
+In fleet order instead of most to save first, 1 million cost 0.29 in standard. An early version without the
+groups lost up to 11 points when its bound was far too low: deployments at the end got no candidates at all.
+Live and offline agree again at 7dd967c: staggered 1202 loses 75,332,284 in both.
+
+### Held-out quarters: 041e436, seeds 9401-9408
+
+Chosen before any result and played once, offline, after the candidate was closed. Losses in millions. 6912acc is the
+earlier safe version.
+
+| Profile | Seed | Starting policy | 6912acc | 041e436 | Score 6912acc | Score 041e436 |
+|---|---|---|---|---|---|---|
+| standard | 9401 | 272.2 | 42.4 | 41.7 | 84.4 | 84.7 |
+| standard | 9402 | 225.2 | 63.6 | 60.1 | 71.7 | 73.3 |
+| standard | 9403 | 213.5 | 68.6 | 68.3 | 67.8 | 68.0 |
+| standard | 9404 | 366.9 | 90.2 | 82.5 | 75.4 | 77.5 |
+| standard | 9405 | 218.1 | 77.2 | 76.3 | 64.6 | 65.0 |
+| standard | 9406 | 238.9 | 84.3 | 86.2 | 64.7 | 63.9 |
+| standard | 9407 | 188.7 | 58.6 | 59.3 | 69.0 | 68.6 |
+| standard | 9408 | 205.0 | 56.7 | 58.4 | 72.3 | 71.5 |
+| **standard** | **mean, worst** | 241.1 | 67.7 | 66.6 | 71.3, 64.6 | **71.6, 63.9** |
+| shared | 9401 | 349.5 | 36.9 | 37.2 | 89.4 | 89.4 |
+| shared | 9402 | 329.2 | 51.8 | 50.3 | 84.3 | 84.7 |
+| shared | 9403 | 331.0 | 91.0 | 88.7 | 72.5 | 73.2 |
+| shared | 9404 | 462.5 | 86.1 | 81.2 | 81.4 | 82.4 |
+| shared | 9405 | 337.5 | 80.7 | 79.3 | 76.1 | 76.5 |
+| shared | 9406 | 342.1 | 79.4 | 76.6 | 76.8 | 77.6 |
+| shared | 9407 | 263.5 | 49.9 | 49.5 | 81.1 | 81.2 |
+| shared | 9408 | 327.3 | 52.5 | 53.2 | 84.0 | 83.8 |
+| **shared** | **mean, worst** | 342.8 | 66.0 | 64.5 | 80.7, 72.5 | **81.1, 73.2** |
+| staggered | 9401 | 338.0 | 38.1 | 37.7 | 88.7 | 88.9 |
+| staggered | 9402 | 333.7 | 54.5 | 53.2 | 83.7 | 84.1 |
+| staggered | 9403 | 307.8 | 65.6 | 63.0 | 78.7 | 79.5 |
+| staggered | 9404 | 473.1 | 76.7 | 70.8 | 83.8 | 85.0 |
+| staggered | 9405 | 317.0 | 71.5 | 71.2 | 77.4 | 77.5 |
+| staggered | 9406 | 329.0 | 73.6 | 71.2 | 77.6 | 78.4 |
+| staggered | 9407 | 254.2 | 48.0 | 47.6 | 81.1 | 81.3 |
+| staggered | 9408 | 313.1 | 51.6 | 50.7 | 83.5 | 83.8 |
+| **staggered** | **mean, worst** | 333.2 | 60.0 | 58.2 | 81.8, 77.4 | **82.3, 77.5** |
+
+- **Against the starting policy** all 24 quarters are better. The worst is standard 9406 with 63.9. Leaving out
+  any one seed, the mean stays within 69.7 to 72.7 in standard, 79.9 to 82.2 in shared and 81.4 to 83.0 in staggered.
+- **Against 6912acc** the gain is small: 0.3 in standard, 0.4 in shared, 0.5 in staggered, above zero whichever seed is
+  left out. In standard it is the least certain: better in 5 of 8 quarters, 0.8 worse in two (9406, 9408) and 0.4 in one (9407), and only 0.06
+  is left without its best quarter. Shared is better in 6 of 8, staggered in all 8.
+- **What is left of the starting loss** in standard: 1.8% fell while no fix was out, 6.8% is
+  exploited exposures, 9.0% overdue ones, 10.9% the rest.
+- **Offline only.** The live comparison on three of these quarters is still to come.
