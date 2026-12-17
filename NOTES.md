@@ -57,3 +57,4 @@ Each line: time, seat, decision, reason, commit.
 - 20:05 builder: an unknown path or method answers 404 not_found without looking at the token, because section 5 asks for a token on the endpoints it names.
 - 20:05 builder: a missing or invalid Idempotency-Key is checked together with the body, after the path ids.
 - 20:06 designer: `POST /_test/import` blocks every other request while it runs: 0.86 s at the default load on a laptop, 2.2 to 5.2 s with every deployment scanned every day on one CPU (limit 10 s). Accepted by the lead, because it happens only on an explicit import.
+- 20:08 judge: port plan. 20200 reference model, 20201 candidate under probes, 20202 and 20203 planted faults, 20204 to 20209 estimator (`--port 20204 --jobs 3`).
