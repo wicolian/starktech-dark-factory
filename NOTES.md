@@ -60,6 +60,24 @@ Each line: time, seat, decision, reason, commit.
 - 20:08 judge: port plan. 20200 reference model, 20201 candidate under probes, 20202 and 20203 planted faults, 20204 to 20209 estimator (`--port 20204 --jobs 3`).
 - 20:14 designer: a scan recomputes exposures only for packages it adds, moves or removes. An unchanged package keeps its exposures, because publication opens new ones as they come. Covered by a comparison with a full recomputation in `test/state.test.ts` (R2, R19, R21).
 
+## How much loss is left to win (builder, stage 1)
+
+Losses in millions, played offline on sample quarters with the planner of 16baf24. The offline player and the real simulator against the live service give the same loss on seed 501.
+
+| Seed | Starting policy | Planner of 16baf24 | Planner that knows the future | Lower bound for any plan |
+|---|---|---|---|---|
+| 501 | 60.6 | 30.4 | 18.1 | 17.8 |
+| 502 | 56.3 | 24.6 | 15.2 | 14.7 |
+| 503 | 56.5 | 21.3 | 16.3 | 14.4 |
+| 504 | 69.2 | 31.5 | 20.0 | 19.3 |
+| 505 | 92.0 | 44.4 | 29.2 | 26.5 |
+| 506 | 76.9 | 34.1 | 20.1 | 19.5 |
+
+- About 85% of the gap to the future-knowing planner lies in which deployment and package gets a slot. Which version to take is worth about 1%: the newest is right.
+- Most of that gap needs advisories nobody can foresee: 42% of the planner's upgrades are hit by a new advisory within 7 days, 28% of the future-knowing planner's.
+- Ranking packages that attract advisories lower (benefit divided by `1 + 3 x 7 x rate x share covering the newest release`) loses 4.1% less than the planner of 16baf24 on fresh seeds 511 to 516.
+- Tried and dropped: planning each deployment and package 21 days ahead against the advisories its package should expect, as averages or as 8 sampled futures. On the same fresh seeds it loses 2% to 3% more than the discount.
+
 ## Next stage: clean-up found while reading the code
 
 - The severity bands and the factors 10 and 5 are written in `state.ts` and in `planner/weight.ts`. Keep them in one place, or the planner may work against a different loss. `checks/stage-1/faults.py` looks for one of these lines in `state.ts`.
