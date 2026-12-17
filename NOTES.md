@@ -184,7 +184,7 @@ Work for later.
 
 ## Open gaps
 
-What is known and not closed in the four stages. Stage 4 stands at 3f9cf90, with the planner of cbec003 under review; its verdict may change a line.
+What is known and not closed in the four stages. Stage 4 stands at 3f9cf90, with the planner of 9a85dd9 under review; its verdict may change a line.
 
 **Answers and operation**
 
