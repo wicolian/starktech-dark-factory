@@ -19,7 +19,7 @@
 | Move the state to another instance, or take over a service of stage 1, 2 or 3 | `src/transfer.ts`, `src/replay.ts` | designer |
 | Reach all of it over HTTP | `src/http.ts`, `src/server.ts` | builder |
 | Get the day's patch plan, with shared slots, yanks, freezes, accepted risk and upgrades that may fail | `src/planner/` | optimizer |
-| Get only upgrades that keep every requirement of the deployment working, also as a set | `src/planner/sets.ts`, `src/planner/baseline.ts` | designer |
+| Get only upgrades that keep every requirement of the deployment working, also as a set | `src/planner/requirements.ts`, `src/planner/sets.ts`, `src/planner/baseline.ts` | designer |
 
 Requests flow: `http` reads the token and path, `wire` validates the body, `idempotency` finds
 repeats, `state` applies the change, `journal` makes it durable, then the answer is sent.

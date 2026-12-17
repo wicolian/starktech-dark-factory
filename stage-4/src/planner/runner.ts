@@ -1,9 +1,9 @@
 import { fixDays } from '../risk.ts';
 import { costForecast, daysFrom, pendingFix } from './forecast.ts';
 import type { FeedRecord } from './record.ts';
+import type { Moves } from './requirements.ts';
 import { isOpen } from './rules.ts';
 import { SCHEDULE_DAYS } from './schedule.ts';
-import type { Moves } from './sets.ts';
 import type { PlannerInput } from './types.ts';
 
 /** An advisory on a package, as it concerns one deployment. */

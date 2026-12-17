@@ -1,5 +1,5 @@
 import { Plan } from './plan.ts';
-import type { Moves } from './sets.ts';
+import type { Moves } from './requirements.ts';
 import type { PlannedUpgrade, PlannerInput } from './types.ts';
 import { exposureWeight } from './weight.ts';
 

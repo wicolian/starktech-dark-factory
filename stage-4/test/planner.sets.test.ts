@@ -1,41 +1,50 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { allowed, anySet, joiningSet, joiningSets, type Moves, type Query } from '../src/planner/sets.ts';
-import type { PlannerInput, Requirement } from '../src/planner/types.ts';
+import type { Query } from '../src/planner/installed.ts';
+import { allowed, type Moves, type Packages } from '../src/planner/requirements.ts';
+import { SetSearch } from '../src/planner/sets.ts';
+import type { Requirement } from '../src/planner/types.ts';
 
 /** `requires`, per release of a package: other package, first release that fits, first that no longer does. */
 type Requires = [number, number, number][];
 interface Release { requires: Requires; yanked?: boolean }
 
-/** One deployment that runs release `runs[p]` of package `p`, or not at all when that is null. */
-function input(packages: Release[][], runs: (number | null)[]): PlannerInput {
-  return {
-    day: 0,
-    slots: 100,
-    packages: packages.map((releases, p) => ({
-      ecosystem: 'wren', name: `p${p}`, sharesSlot: true,
-      releases: releases.map(({ requires, yanked = false }, r) => ({
-        version: `1.${r}.0`, day: 0, yanked, requires: requires.map(([pkg, from, until]): Requirement => ({ pkg, from, until, capped: false })),
-      })),
+/** One deployment, and the search that its queries share. */
+interface Deployment {
+  packages: Packages;
+  runs: Moves;
+  search: SetSearch;
+}
+
+/** One that runs release `runs[p]` of package `p`, or not at all when that is null. */
+function deployment(requires: Release[][], runs: (number | null)[]): Deployment {
+  const packages: Packages = requires.map((releases, p) => ({
+    ecosystem: 'wren', name: `p${p}`, sharesSlot: true,
+    releases: releases.map(({ requires, yanked = false }, r) => ({
+      version: `1.${r}.0`, day: 0, yanked, requires: requires.map(([pkg, from, until]): Requirement => ({ pkg, from, until, capped: false })),
     })),
-    deployments: [{
-      id: 'd', criticality: 1, windows: [0], freezes: [],
-      runs: runs.flatMap((release, pkg) => (release === null ? [] : [{ pkg, release }])),
-    }],
-    advisories: [], exposures: [], history: [],
+  }));
+  return {
+    packages,
+    runs: new Map(runs.flatMap((release, pkg) => (release === null ? [] : [[pkg, release]]))),
+    search: new SetSearch(packages),
   };
 }
 
-function query(of: PlannerInput, pkg: number, targets: number[], changes: Partial<Query> = {}): Query {
-  return { input: of, deployment: 0, planned: new Map(), pkg, targets, free: 100, newSlot: () => true, ...changes };
+type Asked = Query & { search: SetSearch };
+
+function query({ runs, search }: Deployment, pkg: number, targets: number[], changes: Partial<Query> = {}): Asked {
+  return { search, runs, planned: new Map(), pkg, targets, free: 100, newSlot: () => true, ...changes };
 }
 
+const joiningSets = (q: Asked) => q.search.joiningSets(q, { left: Infinity });
+const joiningSet = (q: Asked) => q.search.joiningSet(q);
 const text = (moves: Moves) => [...moves].sort(([a], [b]) => a - b).map(([p, r]) => `${p}>${r}`).join(' ');
-const all = (q: Query) => [...joiningSets(q)].map(text);
+const all = (q: Asked) => [...joiningSets(q)].map(text);
 const free: Release = { requires: [] };
 
 // Package 0 is api, 1 is libz, 2 is worker, as in the example of the requirements.
-const clients = () => input([
+const clients = () => deployment([
   [{ requires: [[1, 0, 1]] }, { requires: [[1, 1, 3]] }],
   [free, free, free],
   [{ requires: [[1, 0, 1]] }, { requires: [[1, 1, 2]] }],
@@ -48,25 +57,25 @@ test('the example of the requirements: three upgrades or none', () => {
 });
 
 test('an upgrade that breaks nothing goes alone, in the order of the targets', () => {
-  const alone = input([[free, free, free], [free, free]], [0, 0]);
+  const alone = deployment([[free, free, free], [free, free]], [0, 0]);
   assert.deepEqual(all(query(alone, 0, [2, 1])), ['0>2', '0>1']);
 });
 
 test('only newer releases that are not yanked count', () => {
-  const of = input([[free, free, free], [{ requires: [[0, 0, 2]] }, { requires: [], yanked: true }]], [1, 0]);
+  const of = deployment([[free, free, free], [{ requires: [[0, 0, 2]] }, { requires: [], yanked: true }]], [1, 0]);
   assert.deepEqual(all(query(of, 0, [0, 1])), []);
   assert.deepEqual(all(query(of, 0, [2])), [], 'only the yanked release would let package 0 move');
 });
 
 test('a required package that does not run, or has no release, never holds', () => {
-  const of = input([[free, { requires: [[1, 0, 9]] }, { requires: [[-1, 0, 9]] }, free], [free]], [0, null]);
+  const of = deployment([[free, { requires: [[1, 0, 9]] }, { requires: [[-1, 0, 9]] }, free], [free]], [0, null]);
   assert.deepEqual(all(query(of, 0, [1, 2, 3])), ['0>3']);
   assert.deepEqual(all(query(of, 1, [0])), []);
-  assert.equal(allowed(of, 0, new Map([[0, 1]])), false);
+  assert.equal(allowed(of.packages, of.runs, new Map([[0, 1]])), false);
 });
 
 test('a requirement broken already blocks only the packages it is about', () => {
-  const of = input([[{ requires: [[1, 1, 2]] }, free], [free, free], [free, free]], [0, 0, 0]);
+  const of = deployment([[{ requires: [[1, 1, 2]] }, free], [free, free], [free, free]], [0, 0, 0]);
   assert.deepEqual(all(query(of, 2, [1])), ['2>1']);
   assert.deepEqual(all(query(of, 0, [1])), ['0>1'], 'the new release dropped the requirement');
   assert.deepEqual(all(query(of, 1, [1])), ['1>1'], 'the move mends it');
@@ -74,7 +83,7 @@ test('a requirement broken already blocks only the packages it is about', () => 
 
 test('packages that require each other move together', () => {
   const both = [[1, 0, 1], [0, 0, 1], [1, 1, 2], [0, 1, 2]] as const;
-  const of = input([
+  const of = deployment([
     [{ requires: [[...both[0]]] }, { requires: [[...both[2]]] }],
     [{ requires: [[...both[1]]] }, { requires: [[...both[3]]] }],
   ], [0, 0]);
@@ -83,7 +92,7 @@ test('packages that require each other move together', () => {
 
 test('a slot that the plan has already costs nothing, so a longer set can be the one that fits', () => {
   // Package 0 moves with package 1, or with packages 2 and 3, which have their slots.
-  const of = input([
+  const of = deployment([
     [free, { requires: [[1, 1, 2]] }, { requires: [[2, 1, 2], [3, 1, 2]] }],
     [free, free], [free, free], [free, free],
   ], [0, 0, 0, 0]);
@@ -97,13 +106,13 @@ test('upgrades already in the plan stay as they are, and count for the requireme
   const of = clients();
   const planned = new Map([[0, 1], [1, 1], [2, 1]]);
   assert.deepEqual(all(query(of, 1, [1, 2], { planned })), []);
-  const pair = input([[free, { requires: [[1, 1, 2]] }, free], [free, free, free]], [0, 0]);
+  const pair = deployment([[free, { requires: [[1, 1, 2]] }, free], [free, free, free]], [0, 0]);
   assert.deepEqual(all(query(pair, 0, [1, 2], { planned: new Map([[1, 1]]) })), ['0>1', '0>2']);
   assert.deepEqual(all(query(pair, 0, [1, 2], { planned: new Map([[1, 2]]) })), ['0>2']);
 });
 
-test('a plan that grows is seen by the next query on the same input', () => {
-  const pair = input([[free, { requires: [[1, 1, 2]] }, free], [free, free, free]], [0, 0]);
+test('a plan that grows is seen by the next query', () => {
+  const pair = deployment([[free, { requires: [[1, 1, 2]] }, free], [free, free, free]], [0, 0]);
   assert.deepEqual(all(query(pair, 0, [1, 2])), ['0>2', '0>1 1>1']);
   assert.deepEqual(all(query(pair, 0, [1, 2], { planned: new Map([[1, 1]]) })), ['0>1', '0>2']);
   assert.deepEqual(all(query(pair, 0, [1, 2], { planned: new Map([[1, 2]]) })), ['0>2']);
@@ -111,7 +120,7 @@ test('a plan that grows is seen by the next query on the same input', () => {
 
 test('of two releases that fit alike, the one with a slot leaves room for the rest of the set', () => {
   // Package 0 needs 1 and 2. Package 2 then needs 3 or 4, which takes the only free slot.
-  const of = input([
+  const of = deployment([
     [free, { requires: [[1, 1, 3], [2, 1, 3]] }],
     [free, free, free],
     [free, { requires: [[3, 1, 2]] }, { requires: [[4, 1, 2]] }],
@@ -123,12 +132,12 @@ test('of two releases that fit alike, the one with a slot leaves room for the re
 
 // Against a search through every set.
 
-function* everySet(of: PlannerInput, planned: Moves): Iterable<Map<number, number>> {
-  const { runs } = of.deployments[0];
+function* everySet(of: Deployment, planned: Moves): Iterable<Map<number, number>> {
+  const runs = [...of.runs];
   function* from(index: number, moves: [number, number][]): Iterable<Map<number, number>> {
     if (index === runs.length) return yield new Map(moves);
     yield* from(index + 1, moves);
-    const { pkg, release } = runs[index];
+    const [pkg, release] = runs[index];
     if (planned.has(pkg)) return;
     for (let r = release + 1; r < of.packages[pkg].releases.length; r++) {
       if (!of.packages[pkg].releases[r].yanked) yield* from(index + 1, [...moves, [pkg, r]]);
@@ -138,10 +147,9 @@ function* everySet(of: PlannerInput, planned: Moves): Iterable<Map<number, numbe
 }
 
 /** Rule 3's third sentence, word for word. */
-function holds(of: PlannerInput, moves: Moves): boolean {
-  const { runs } = of.deployments[0];
-  const version = new Map(runs.map(({ pkg, release }) => [pkg, moves.get(pkg) ?? release]));
-  return runs.every(({ pkg }) => of.packages[pkg].releases[version.get(pkg)!].requires.every((r) => {
+function holds(of: Deployment, moves: Moves): boolean {
+  const version = new Map([...of.runs, ...moves]);
+  return [...of.runs.keys()].every((pkg) => of.packages[pkg].releases[version.get(pkg)!].requires.every((r) => {
     const concerns = moves.has(pkg) || moves.has(r.pkg);
     const runsAt = version.get(r.pkg) ?? NaN;
     return !concerns || (r.from <= runsAt && runsAt < r.until);
@@ -156,7 +164,7 @@ test('finds every smallest set, and only those, on random deployments', () => {
     const size = 2 + pick(4);
     const density = 1 + pick(4);
     const counts = Array.from({ length: size }, () => (pick(5) ? 2 + pick(3) : 1));
-    const of = input(
+    const of = deployment(
       counts.map((count, p) => Array.from({ length: count }, () => ({
         yanked: pick(8) === 0,
         requires: counts.flatMap((there, q): Requires => {
@@ -169,7 +177,7 @@ test('finds every smallest set, and only those, on random deployments', () => {
       counts.map((count) => (pick(15) ? (pick(4) ? 0 : pick(count)) : null)),
     );
     const legal = [...everySet(of, new Map())].filter((set) => holds(of, set));
-    for (const set of everySet(of, new Map())) if (set.size < 3) assert.equal(allowed(of, 0, set), holds(of, set));
+    for (const set of everySet(of, new Map())) if (set.size < 3) assert.equal(allowed(of.packages, of.runs, set), holds(of, set));
 
     const planned = pick(2) ? legal[pick(legal.length)] : new Map<number, number>();
     const pkg = pick(size);
@@ -192,7 +200,7 @@ test('finds every smallest set, and only those, on random deployments', () => {
     const first = joiningSet(q);
     assert.equal(first === null, found.length === 0);
     if (first) assert.ok(found.map(text).includes(text(first)) && rank(first) === rank(found[0]));
-    const any = anySet(q);
+    const any = of.search.anySet(q);
     assert.equal(any === null, joining.length === 0, 'anySet finds one exactly when there is one');
     if (any) assert.ok(joining.some((set) => text(set) === text(any)), text(any));
     if (found.length === 0) seen.none++;

@@ -167,26 +167,12 @@ Work for later.
 - Done: the designer's read of the planner as a new developer, five items. Unit tests for the parts that look
   ahead came in stage 2 (0ab15cf). The overview in `index.ts`, reasons and limits for the constants, one meaning
   for "share" and the simpler `sumExtra` came at the start of stage 3 (ee16fc3), with the same plans.
-
-Open: the designer's read of the stage 3 planner (7dd967c) as a new developer, for the start of stage 4. Items 2 to 7 must leave every plan the same.
-
-1. **Reuse and bounds in `sets.ts` have no unit test.** Seven faults planted there (wrong reuse of an answer, no bound, no
-   answer past the bound) all pass the planner's unit tests. The code itself is right: 77,116 questions on plans that grow
-   over three deployments, against every combination, gave no wrong answer, also with a bound of 10 steps. A test
-   file is ready for the first commit of stage 4, with the bounds of `sets.ts` in one object that a test can lower. It catches six of
-   the seven. The seventh, a reused answer that ignores the number of free slots, changes nothing while a plan only grows.
-2. **`sets.ts` does three jobs in 654 lines:** what fits together, the search for the fewest upgrades, the search for any set.
-   Its opening comment explains only the second. Three files would read in order.
-3. **State hidden behind the input object.** Answers are kept per `PlannerInput`, and are right only while one plan grows. A
-   comment says so, nothing enforces it. `groups.ts` builds a made-up `PlannerInput` to get a second store. An object that
-   `Plan` and `groups.ts` each create would show this.
-4. **The limits are spread over three files:** `TARGETS`, `LARGEST_SET`, `SETS_TRIED`, `STEPS`, `STEPS_EACH`, `FEWEST_STEPS`,
-   `PLAN_STEPS`. `Query.steps` limits `joiningSets` only; `joiningSet` and `anySet` ignore it without a word.
-5. **One thing, several names.** A deployment is a `Runner` in `candidates.ts`, a `Fleet` in `sets.ts` and a group in `groups.ts`,
-   while `Fleet` in `state.ts` is all deployments.
-6. **`listCandidates` does four things:** picks the releases to try, orders the search, merges equal sets, finds who joins.
-7. **"May go alone" is checked in two places,** `setFor` in `plan.ts` and `search` in `groups.ts`, and the overview in `index.ts`
-   does not mention `groups.ts` or the bounds.
+- Done: the designer's read of the stage 3 planner (7dd967c), seven items, at the start of stage 4, with the same plans.
+  `sets.ts` is now `requirements.ts` (what goes together), `installed.ts` (what a deployment could do), `fewest.ts` and
+  `any-set.ts` (the two searches) and `sets.ts` (`SetSearch`, which each plan and `groups.ts` create for themselves). All bounds
+  on the work are in `limits.ts`. `listCandidates` is four functions, "may go alone" is checked in `sets.ts` only, and
+  `test/planner.growing.test.ts` covers reuse and bounds. A planted fault it cannot catch: a reused answer that ignores
+  the number of free slots, because while a plan only grows that changes nothing.
 
 Open: the builder's read of `state.ts`, `history.ts`, `service.ts` and `transfer.ts` (041e436) as a new developer, for the start
 of stage 4. `transfer.ts` is easy to follow. Item 1 is the proposed first commit: it only moves code, so every answer, plan and export must stay the same.

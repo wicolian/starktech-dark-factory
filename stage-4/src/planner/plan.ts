@@ -1,5 +1,6 @@
+import { allowed, type Moves } from './requirements.ts';
 import { isOpen, slotKey } from './rules.ts';
-import { allowed, joiningSet, type Moves } from './sets.ts';
+import { SetSearch } from './sets.ts';
 import type { PlannedUpgrade, PlannerInput } from './types.ts';
 
 /** A plan as it grows. It only ever takes upgrades that keep rule 3. */
@@ -10,12 +11,14 @@ export class Plan {
   readonly #open: boolean[];
   readonly #runs: Moves[];
   readonly #moves: Map<number, number>[];
+  readonly #search: SetSearch;
 
   constructor(input: PlannerInput) {
     this.#input = input;
     this.#open = input.deployments.map((deployment) => isOpen(deployment, input.day));
     this.#runs = input.deployments.map(({ runs }) => new Map(runs.map(({ pkg, release }) => [pkg, release])));
     this.#moves = input.deployments.map(() => new Map());
+    this.#search = new SetSearch(input.packages);
   }
 
   get full(): boolean {
@@ -31,7 +34,8 @@ export class Plan {
   allows(deployment: number, added: Moves): boolean {
     let slots = this.#slots.size;
     for (const [pkg, release] of added) if (this.#takesSlot(deployment, pkg, release)) slots++;
-    return slots <= this.#input.slots && allowed(this.#input, deployment, new Map([...this.#moves[deployment], ...added]));
+    const moves = new Map([...this.#moves[deployment], ...added]);
+    return slots <= this.#input.slots && allowed(this.#input.packages, this.#runs[deployment], moves);
   }
 
   add(deployment: number, added: Moves): void {
@@ -56,14 +60,8 @@ export class Plan {
   /** The fewest upgrades that may join the plan together and move the package to one of `targets`. */
   setFor(deployment: number, pkg: number, targets: number[]): Moves | null {
     if (targets.length === 0) return null;
-    // Most upgrades can go alone, and then there is nothing to search.
-    for (const release of targets) {
-      const alone = new Map([[pkg, release]]);
-      if (this.allows(deployment, alone)) return alone;
-    }
-    return joiningSet({
-      input: this.#input,
-      deployment,
+    return this.#search.joiningSet({
+      runs: this.#runs[deployment],
       planned: this.#moves[deployment],
       pkg,
       targets,

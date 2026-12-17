@@ -1,9 +1,10 @@
 import { daysFrom } from './forecast.ts';
 import { groupPackages, type Groups } from './groups.ts';
+import { LIMITS } from './limits.ts';
 import type { FeedRecord } from './record.ts';
+import { allowed, kept, type Moves } from './requirements.ts';
 import type { Runner } from './runner.ts';
 import { SCHEDULE_DAYS, type Job, type SameDays } from './schedule.ts';
-import { allowed, type Moves } from './sets.ts';
 import type { PlannerInput } from './types.ts';
 
 /** Upgrades that belong together, by package, and the deployments that take their part of them, lowest first. */
@@ -12,44 +13,15 @@ export interface Candidate extends Job {
   deployments: number[];
 }
 
-/** Releases tried for an exposed package: those that save the most. They bound the work of a plan. */
-const TARGETS = 6;
-
 /**
  * For each package exposed on a deployment, the set of upgrades that saves the most and leaves
  * every requirement holding. Where upgrades share slots, equal sets are one candidate, which every
  * other deployment joins that loses nothing by it.
  */
 export function listCandidates(input: PlannerInput, runners: Runner[], record: FeedRecord): Candidate[] {
-  const found = new Map<string, { releases: Moves; shared: boolean; joining: Set<Runner> }>();
-  const groups = groupPackages(input);
-  const exposed = exposedPackages(input, runners).map(([runner, pkg]): Exposed => (
-    { runner, pkg, targets: targetsFor(input, runner, pkg, groups.isTied(pkg) ? TARGETS : 1) }
-  ));
-  // The search has a bound, so those with the most to save come first.
-  const worth = ({ runner, pkg, targets }: Exposed) => (targets.length > 0 ? runner.saved(pkg, targets[0]) : 0);
-  const searched = exposed.filter(({ pkg }) => groups.isTied(pkg)).sort((a, b) => worth(b) - worth(a));
-  const best = new Map(searched.map((asked) => [asked, bestSet(input, asked, groups)]));
-  for (const asked of exposed) {
-    const { runner, pkg, targets } = asked;
-    const releases = groups.isTied(pkg) ? best.get(asked) : targets.length > 0 ? new Map([[pkg, targets[0]]]) : null;
-    if (!releases) continue;
-    const shared = input.packages[pkg].sharesSlot;
-    const key = [...releases].map(([pkg, release]) => `${pkg}/${release}`).join(' ') + (shared ? '' : ` ${runner.deployment}`);
-    const same = found.get(key);
-    if (same) same.joining.add(runner);
-    else found.set(key, { releases, shared, joining: new Set([runner]) });
-  }
-  const running: Runner[][] = input.packages.map(() => []);
-  for (const runner of runners) for (const pkg of runner.runs.keys()) running[pkg].push(runner);
-  const runningAny = (packages: number[]): Runner[] => (
-    packages.length === 1 ? running[packages[0]]
-      : [...new Set(packages.flatMap((pkg) => running[pkg]))].sort((a, b) => a.deployment - b.deployment)
-  );
-  return Array.from(found.values(), ({ releases, shared, joining }) => {
-    const joined = shared
-      ? runningAny([...releases.keys()]).filter((runner) => joining.has(runner) || joins(input, runner, releases))
-      : [...joining];
+  const joinersOf = findJoiners(input, runners);
+  return mergeEqual(input, bestSets(input, runners)).map(({ releases, shared, askedBy }) => {
+    const joined = shared ? joinersOf(releases, askedBy) : [...askedBy];
     return {
       releases,
       deployments: joined.map(({ deployment }) => deployment),
@@ -58,6 +30,47 @@ export function listCandidates(input: PlannerInput, runners: Runner[], record: F
       again: shared ? savedAgain(joined, releases, record) : null,
     };
   });
+}
+
+/** For each exposed package of a deployment, its best set, in the order of the exposures. */
+function bestSets(input: PlannerInput, runners: Runner[]): [Exposed, Moves][] {
+  const groups = groupPackages(input.packages);
+  const exposed = exposedPackages(input, runners).map(([runner, pkg]): Exposed => (
+    { runner, pkg, targets: targetsFor(input, runner, pkg, groups.isTied(pkg) ? LIMITS.candidates.releases : 1) }
+  )).filter(({ targets }) => targets.length > 0);
+  // The search has a bound, so those with the most to save come first.
+  const worth = ({ runner, pkg, targets }: Exposed) => runner.saved(pkg, targets[0]);
+  const searched = exposed.filter(({ pkg }) => groups.isTied(pkg)).sort((a, b) => worth(b) - worth(a));
+  const found = new Map(searched.map((asked) => [asked, bestSet(input, asked, groups)]));
+  return exposed.flatMap((asked): [Exposed, Moves][] => {
+    const { pkg, targets } = asked;
+    const set = groups.isTied(pkg) ? found.get(asked) : new Map([[pkg, targets[0]]]);
+    return set ? [[asked, set]] : [];
+  });
+}
+
+/** Equal sets as one where upgrades share slots, with the deployments that asked for them. */
+function mergeEqual(input: PlannerInput, sets: [Exposed, Moves][]): { releases: Moves; shared: boolean; askedBy: Set<Runner> }[] {
+  const merged = new Map<string, { releases: Moves; shared: boolean; askedBy: Set<Runner> }>();
+  for (const [{ runner, pkg }, releases] of sets) {
+    const shared = input.packages[pkg].sharesSlot;
+    const key = Array.from(releases, ([pkg, release]) => `${pkg}/${release}`).join(' ') + (shared ? '' : ` ${runner.deployment}`);
+    kept(merged, key, () => ({ releases, shared, askedBy: new Set<Runner>() })).askedBy.add(runner);
+  }
+  return [...merged.values()];
+}
+
+/** Gives the deployments that take their part of a set: those that asked for it, and those that lose nothing by it. */
+function findJoiners(input: PlannerInput, runners: Runner[]): (releases: Moves, askedBy: Set<Runner>) => Runner[] {
+  const running: Runner[][] = input.packages.map(() => []);
+  for (const runner of runners) for (const pkg of runner.runs.keys()) running[pkg].push(runner);
+  const runningAny = (packages: number[]): Runner[] => (
+    packages.length === 1 ? running[packages[0]]
+      : [...new Set(packages.flatMap((pkg) => running[pkg]))].sort((a, b) => a.deployment - b.deployment)
+  );
+  return (releases, askedBy) => (
+    runningAny([...releases.keys()]).filter((runner) => askedBy.has(runner) || joins(input, runner, releases))
+  );
 }
 
 /** The part of a set that a deployment can take: the packages it runs in an older release. */
@@ -133,7 +146,7 @@ function joins(input: PlannerInput, runner: Runner, releases: Moves): boolean {
     saved += runner.saved(pkg, release);
     upgrades++;
   }
-  return upgrades > 0 && saved >= 0 && allowed(input, runner.deployment, partOf(releases, runner));
+  return upgrades > 0 && saved >= 0 && allowed(input.packages, runner.runs, partOf(releases, runner));
 }
 
 /**
