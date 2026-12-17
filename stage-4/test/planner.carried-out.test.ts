@@ -32,13 +32,19 @@ function fleet(teams: number[]): PlannerInput {
 }
 
 /** A plan that asked one upgrade of each deployment named. A scan showed them so many days later, or none did. */
-function planned(day: number, deployments: number[], after: number | null): PlannerInput['history'][number] {
+function planned(day: number, deployments: number[], after: number | null, pkg = 0): PlannerInput['history'][number] {
   const shown = after === null ? null : day + after;
   return {
     day, slots: 10,
-    upgrades: deployments.map((deployment) => ({ deployment, pkg: 0, release: 1, shownDay: shown, seenDay: shown })),
+    upgrades: deployments.map((deployment) => ({ deployment, pkg, release: 1, shownDay: shown, seenDay: shown })),
   };
 }
+
+/** The plans, with one more upgrade each day, of the second deployment, that is reported the next day. So the scanner is not silent. */
+const daily = (plans: PlannerInput['history']): PlannerInput['history'] => Array.from({ length: TODAY }, (_, day) => ({
+  day, slots: 10,
+  upgrades: [...plans.find((plan) => plan.day === day)?.upgrades ?? [], ...planned(day, [1], 1, 100 + day).upgrades],
+}));
 
 /** The chance that the first deployment runs the newer release. */
 const chanceOf = (input: PlannerInput): number => carriedOut(input).hidden[0].get(0)?.chance ?? 0;
@@ -48,9 +54,9 @@ const chanceOf = (input: PlannerInput): number => carriedOut(input).hidden[0].ge
 test('an upgrade that no scan shows may be done, and less likely so the longer the silence', () => {
   // Scans of the other deployments came 1 to 5 days late.
   const others = [1, 2, 3, 4, 5, 6, 7, 8];
-  const record = [1, 2, 3, 4, 5].map((late) => planned(10 + late, others, late));
+  const record = [1, 2, 3, 4, 5].map((late) => planned(10 + late, others, late, late));
   const silentFor = (days: number) => chanceOf({
-    ...fleet([0, ...others.map(() => 1)]), history: [...record, planned(TODAY - days, [0], null)],
+    ...fleet([0, ...others.map(() => 1)]), history: daily([...record, planned(TODAY - days, [0], null)]),
   });
   assert.ok(silentFor(1) < 1);
   for (const days of [1, 2, 3, 4]) assert.ok(silentFor(days) > silentFor(days + 1), `${days} days`);
@@ -71,10 +77,78 @@ test('silence says less where scans usually come late', () => {
   const others = [1, 2, 3, 4, 5, 6, 7, 8];
   const usualDelay = (days: number) => chanceOf({
     ...fleet([0, ...others.map(() => 1)]),
-    history: [...[10, 11, 12, 13, 14].map((day) => planned(day, others, days)), planned(TODAY - 3, [0], null)],
+    history: daily([...[10, 11, 12, 13, 14].map((day) => planned(day, others, days, day)), planned(TODAY - 3, [0], null)]),
   });
   assert.ok(usualDelay(6) > usualDelay(1));
 });
+
+/**
+ * Sixty days of plans for 60 deployments with three packages each. Teams carry out all but a share of the
+ * upgrades, and part of the scans come up to 14 days late. An upgrade that no scan shows is asked for again, or a newer one in its place.
+ */
+function sixtyDays(late: number, fail: number, again: boolean): { input: PlannerInput; carriedOut: number } {
+  let seed = 777;
+  const random = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+  type Upgrade = PlannerInput['history'][number]['upgrades'][number];
+  const fleetOf = Array.from({ length: 60 }, () => ({
+    runs: [0, 0, 0],
+    shown: [0, 0, 0],
+    asked: [] as { day: number; upgrade: Upgrade }[],
+    onItsWay: null as { arrives: number; day: number; runs: number[] } | null,
+  }));
+  const input = { ...fleet(fleetOf.map((_, i) => i % 6)), day: 60 };
+  let tried = 0;
+  let done = 0;
+  for (let day = 0; day <= 60; day++) {
+    fleetOf.forEach((own, deployment) => {
+      const changed = own.runs.some((release, pkg) => release !== own.shown[pkg]);
+      if (!own.onItsWay && changed) {
+        own.onItsWay = { day, runs: [...own.runs], arrives: random() < late ? day + 1 + Math.floor(random() * 14) : day };
+      }
+      const scan = own.onItsWay;
+      if (!scan || scan.arrives > day) return;
+      for (const { day: planDay, upgrade } of own.asked) {
+        if (planDay > scan.day || upgrade.shownDay !== null || scan.runs[upgrade.pkg] < upgrade.release) continue;
+        upgrade.shownDay = scan.day;
+        upgrade.seenDay = day;
+      }
+      own.shown = scan.runs;
+      own.onItsWay = null;
+      input.deployments[deployment].lastScanDay = scan.day;
+    });
+    if (day === 60) break;
+    const upgrades: Upgrade[] = [];
+    while (upgrades.length < 12) {
+      const deployment = Math.floor(random() * 60);
+      if (upgrades.some((upgrade) => upgrade.deployment === deployment)) continue;
+      const own = fleetOf[deployment];
+      const open = again && own.asked.find(({ upgrade: { pkg, release } }) => release > own.shown[pkg]);
+      const pkg = open ? open.upgrade.pkg : Math.floor(random() * 3);
+      const release = open ? open.upgrade.release : own.runs[pkg] + 1;
+      const upgrade: Upgrade = { deployment, pkg, release, shownDay: null, seenDay: null };
+      upgrades.push(upgrade);
+      own.asked.push({ day, upgrade });
+      if (own.runs[pkg] >= release) continue; // done before, and the scan is still on its way
+      tried++;
+      if (random() < fail) continue;
+      done++;
+      own.runs[pkg] = release;
+    }
+    input.history.push({ day, slots: 12, upgrades });
+  }
+  return { input, carriedOut: done / tried };
+}
+
+for (const again of [true, false]) {
+  test(`the share carried out is learned when ${again ? 'failed upgrades are asked for again' : 'newer releases follow'}`, () => {
+    for (const [late, fail] of [[0.08, 0.1], [0.3, 0.1], [0.08, 0.5], [0.3, 0.5]]) {
+      const { input, carriedOut: truth } = sixtyDays(late, fail, again);
+      const { share } = carriedOut(input);
+      // Upgrades not answered yet leave some doubt, more so when releases replace each other.
+      assert.ok(Math.abs(share - truth) < (again ? 0.05 : 0.08), `${late} late, ${fail} failed: ${share} against ${truth}`);
+    }
+  });
+}
 
 test('one that is likely done already waits for upgrades that are not', () => {
   const input = { ...fleet([0, 1]), slots: 1 };
@@ -93,9 +167,9 @@ const THEIRS = [6, 7, 8, 9, 10, 11];
 
 /** Two teams whose upgrades are all shown the next day, until one of them goes silent. */
 function silentTeam(): PlannerInput {
-  const history = Array.from({ length: 30 }, (_, day) => planned(day, [...OURS, ...THEIRS], 1));
+  const history = Array.from({ length: 30 }, (_, day) => planned(day, [...OURS, ...THEIRS], 1, 1 + day));
   for (const day of [TODAY - 2, TODAY - 1]) {
-    const upgrades = [...planned(day, OURS, null).upgrades, ...planned(day, THEIRS, 1).upgrades];
+    const upgrades = [...planned(day, OURS, null).upgrades, ...planned(day, THEIRS, 1, 1 + day).upgrades];
     history.push({ day, slots: 20, upgrades });
   }
   const input = { ...fleet([...OURS.map(() => 0), ...THEIRS.map(() => 1)]), history };
@@ -112,6 +186,39 @@ test('a team none of whose upgrades are shown has likely stopped, for some days'
   assert.ok(goesOn(theirs, 0) > 0.9, `${goesOn(theirs, 0)}`);
   assert.ok(goesOn(ours, 3) > goesOn(ours, 0), 'a stop ends');
   assert.ok(Math.abs(goesOn(ours, 200) - goesOn(theirs, 200)) < 0.01, 'today says nothing of a day far ahead');
+});
+
+test('days on which no scan shows anything say nothing about the teams', () => {
+  const input = silentTeam();
+  for (const { upgrades } of input.history.slice(-2)) {
+    for (const upgrade of upgrades) upgrade.shownDay = upgrade.seenDay = null;
+  }
+  for (const deployment of input.deployments) deployment.lastScanDay = 30;
+  for (const deployment of [...OURS, ...THEIRS]) assert.ok(carriedOut(input).goesOn(deployment, 0) > 0.9);
+  assert.ok(chanceOf(input) > 0.8, `the upgrades are likely done, and not reported: ${chanceOf(input)}`);
+});
+
+test('a scan comes at most 14 days late, so a longer silence does speak against an upgrade', () => {
+  const silentFor = (days: number) => chanceOf({ ...fleet([0]), history: [planned(TODAY - days, [0], null)] });
+  assert.ok(silentFor(14) > 0.8);
+  assert.ok(silentFor(15) < 0.6);
+});
+
+test('the work does not grow with the number of the day', () => {
+  const input = silentTeam();
+  const later = 2 ** 53 - 1000;
+  const shift = (day: number | null) => (day === null ? null : day + later);
+  const far: PlannerInput = {
+    ...input,
+    day: input.day + later,
+    deployments: input.deployments.map((deployment) => ({ ...deployment, lastScanDay: shift(deployment.lastScanDay) })),
+    history: input.history.map(({ day, slots, upgrades }) => ({
+      day: day + later, slots,
+      upgrades: upgrades.map((upgrade) => ({ ...upgrade, shownDay: shift(upgrade.shownDay), seenDay: shift(upgrade.seenDay) })),
+    })),
+  };
+  assert.deepEqual(carriedOut(far).hidden, carriedOut(input).hidden);
+  assert.equal(carriedOut({ ...far, history: [] }).hidden[0].size, 0);
 });
 
 test('an upgrade asked of a team that has stopped is likely not done', () => {
