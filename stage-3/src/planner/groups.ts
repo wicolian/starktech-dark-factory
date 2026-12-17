@@ -6,7 +6,7 @@ const LARGEST_SET = 5;
 /** Sets looked at for one release, the smallest first. They bound the work of a plan; 150 did not score better. */
 const SETS_TRIED = 20;
 /** The work for all answers of a plan, in the unit of `Query.steps`. Fleets tied together tightly could take far more. */
-const STEPS = 1_000_000;
+const STEPS = 2_000_000;
 /** The most that one answer may take of it. */
 const STEPS_EACH = 5_000;
 
