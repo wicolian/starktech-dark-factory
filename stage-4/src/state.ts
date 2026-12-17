@@ -1,8 +1,10 @@
+import { Acceptances } from './acceptances.ts';
 import { ApiError, invalid } from './errors.ts';
-import { afterAdvisory, afterScan } from './exposures.ts';
-import type { Deployment, Standing } from './exposures.ts';
+import { addLateScan, afterNews, afterScan, noteShown } from './exposures.ts';
+import type { Asked, Deployment, News, Standing } from './exposures.ts';
 import { Timeline } from './history.ts';
-import { compareText } from './order.ts';
+import type { Moment, Reading } from './history.ts';
+import { compareText, firstIndex } from './order.ts';
 import { comparePackages, nameOf, Packages } from './packages.ts';
 import type { Advisory, Installed, Package } from './packages.ts';
 import { decide } from './planner-input.ts';
@@ -10,15 +12,19 @@ import type { Upgrade } from './planner-input.ts';
 import { advisoryView, deploymentView, exposuresView, summaryView } from './views.ts';
 import type { ExposureFilter } from './views.ts';
 import type {
+  AcceptanceBody,
   AdvisoryBody,
+  AmendmentBody,
   ChangeBody,
   FlagBody,
   FreezeBody,
+  MomentQuery,
   PackageVersion,
   PlanBody,
   ReleaseBody,
   ResetBody,
   ScanBody,
+  WithdrawalBody,
   YankBody,
 } from './wire.ts';
 
@@ -46,7 +52,12 @@ export class Fleet {
   #deployments = new Map<string, Deployment>();
   #packages = new Packages();
   #advisories = new Map<string, Advisory>();
-  #plans = new Map<number, { slots: number; upgrades: Upgrade[] }>();
+  /** Of all advisories, in order of their moments. */
+  #news: News[] = [];
+  #plans = new Map<number, { slots: number; asked: Asked[] }>();
+  #acceptances = new Acceptances();
+  /** How many writes have been accepted. */
+  #accepted = 0;
   #summary: object | null = null;
 
   constructor(setup?: ResetBody) {
@@ -58,6 +69,8 @@ export class Fleet {
         teamId: team_id,
         freezes: [],
         standing: new Timeline<Standing>({ criticality, windows, runs: new Map(), lastScanDay: null, exposures: [] }),
+        scans: [],
+        asked: [],
       });
     }
   }
@@ -65,6 +78,7 @@ export class Fleet {
   /** Called after each accepted write, with its day. */
   accept(day: number): void {
     this.day = Math.max(this.day, day);
+    this.#accepted++;
     this.#summary = null;
   }
 
@@ -78,13 +92,18 @@ export class Fleet {
     this.#firstKnownDay = this.day;
   }
 
-  /** The day a read shows: `asOf`, or the present one. Refuses a day that cannot be read. */
-  readableDay(asOf: number | undefined): number {
-    if (asOf === undefined) return this.day;
-    if (asOf < this.#firstReadableDay || asOf > this.day) {
+  /** What a read shows, by default the present day. Refuses days that cannot be read. */
+  reading({ as_of, known }: MomentQuery): Reading {
+    if (as_of === undefined) return { day: this.day, known: Infinity };
+    if (as_of < this.#firstReadableDay || as_of > this.day) {
       throw invalid(`as_of must be an integer from ${this.#firstReadableDay} to ${this.day}`);
     }
-    return asOf;
+    if (known === undefined) return { day: as_of, known: Infinity };
+    const lowest = Math.max(as_of, this.#firstKnownDay);
+    if (known < lowest || known > this.day) {
+      throw invalid(`known must be an integer from ${lowest} to ${this.day}`);
+    }
+    return { day: as_of, known };
   }
 
   /** The lowest day a scan may carry. */
@@ -147,25 +166,55 @@ export class Fleet {
     return {
       status: 201,
       commit: () => {
-        const advisory = this.#packages.addAdvisory(body);
+        const moment = this.#moment(body.day);
+        const advisory = this.#packages.addAdvisory(body, moment);
         this.#advisories.set(advisory.id, advisory);
-        for (const deployment of this.#deployments.values()) {
-          const standing = afterAdvisory(deployment.standing.latest, advisory, body.day);
-          if (standing) deployment.standing.set(body.day, standing);
-        }
+        this.#spread({ moment, advisory });
         return advisoryView(advisory);
       },
     };
   }
 
-  flagExploited(advisory: Advisory, body: FlagBody): PreparedWrite {
+  amend(advisory: Advisory, body: AmendmentBody): PreparedWrite {
+    refuseWithdrawn(advisory);
+    return {
+      status: 200,
+      commit: () => {
+        const moment = this.#moment(body.day);
+        this.#packages.amend(advisory, body, moment);
+        this.#spread({ moment, advisory });
+        return advisoryView(advisory);
+      },
+    };
+  }
+
+  withdraw(advisory: Advisory, body: WithdrawalBody): PreparedWrite {
+    refuseWithdrawn(advisory);
+    return {
+      status: 200,
+      commit: () => {
+        const moment = this.#moment(body.day);
+        advisory.withdrawn = moment;
+        this.#spread({ moment, advisory });
+        return advisoryView(advisory);
+      },
+    };
+  }
+
+  flagExploited(advisory: Advisory, { day, since = day }: FlagBody): PreparedWrite {
+    refuseWithdrawn(advisory);
     if (advisory.exploitedDay !== null) {
       throw new ApiError(409, 'already_exploited', `advisory ${advisory.id} is already flagged`);
+    }
+    const publishedDay = advisory.revisions[0].moment.day;
+    if (since < publishedDay) {
+      throw new ApiError(409, 'before_publication', `advisory ${advisory.id} was published on day ${publishedDay}`);
     }
     return {
       status: 200,
       commit: () => {
-        advisory.exploitedDay = body.day;
+        advisory.exploitedDay = since;
+        advisory.flaggedDay = day;
         return advisoryView(advisory);
       },
     };
@@ -181,8 +230,16 @@ export class Fleet {
       status: 200,
       commit: () => {
         const runs: Standing['runs'] = new Map(found.sort(([a], [b]) => comparePackages(a, b)));
-        deployment.standing.set(body.day, afterScan(deployment.standing.latest, runs, body.day));
-        return deploymentView(deployment, body.day);
+        const scan = { moment: this.#moment(body.day), runs };
+        if (body.day < this.day) {
+          addLateScan(deployment, scan, this.#newsAfter(body.day), this.day);
+        } else {
+          deployment.scans.push(scan);
+          deployment.standing.set(body.day, afterScan(deployment.standing.latest, scan));
+        }
+        const today = Math.max(this.day, body.day);
+        noteShown(deployment.asked, scan, today);
+        return deploymentView(deployment, today);
       },
     };
   }
@@ -214,6 +271,11 @@ export class Fleet {
     };
   }
 
+  /** `teamId` is the team that asks, or null for ops. */
+  acceptRisk(body: AcceptanceBody, teamId: string | null): PreparedWrite {
+    return this.#acceptances.prepare(this.deployment(body.deployment_id, teamId), body);
+  }
+
   /** `decided` is the stored outcome when a past plan is replayed. */
   plan(body: PlanBody, decided?: Upgrade[]): PreparedWrite {
     const { day, slots } = body;
@@ -223,12 +285,21 @@ export class Fleet {
       advisories: this.#advisories.values(),
       deployments: this.#deployments.values(),
       plans: this.#plans,
+      acceptances: this.#acceptances,
+    });
+    const asked = upgrades.map((upgrade): Asked => {
+      const found = this.#packages.installed(upgrade);
+      if (!found) throw unknownRelease(upgrade);
+      const [pkg, { release }] = found;
+      const deployment = this.deployment(upgrade.deployment_id);
+      return { planDay: day, deployment, package: pkg, release, shownDay: null, seenDay: null };
     });
     return {
       status: 201,
       upgrades,
       commit: () => {
-        this.#plans.set(day, { slots, upgrades });
+        this.#plans.set(day, { slots, asked });
+        for (const upgrade of asked) upgrade.deployment.asked.push(upgrade);
         return { plan: { day, slots, upgrades } };
       },
     };
@@ -237,19 +308,41 @@ export class Fleet {
   // Reads
 
   listExposures(filter: ExposureFilter): object {
-    return exposuresView(this.#deployments.values(), filter);
+    return exposuresView(this.#deployments.values(), this.#acceptances, filter);
   }
 
-  summary(day: number): object {
-    if (day === this.day && this.#summary) return this.#summary;
-    const summary = summaryView(this.#deployments.values(), day);
-    if (day === this.day) this.#summary = summary;
+  summary(reading: Reading): object {
+    if (reading.day === this.day && this.#summary) return this.#summary;
+    const summary = summaryView(this.#deployments.values(), this.#acceptances, reading);
+    if (reading.day === this.day) this.#summary = summary;
     return summary;
+  }
+
+  /** Where the write that is being carried out stands. */
+  #moment(day: number): Moment {
+    return { day, order: this.#accepted };
+  }
+
+  #spread(news: News): void {
+    this.#news.push(news);
+    for (const { standing } of this.#deployments.values()) {
+      const before = standing.latest;
+      const after = afterNews(before, news);
+      if (after !== before) standing.set(news.moment.day, after);
+    }
+  }
+
+  #newsAfter(day: number): News[] {
+    return this.#news.slice(firstIndex(this.#news.length, (i) => this.#news[i].moment.day > day));
   }
 }
 
 function notFound(kind: string, id: string): ApiError {
   return new ApiError(404, 'not_found', `no ${kind} ${id}`);
+}
+
+function refuseWithdrawn({ id, withdrawn }: Advisory): void {
+  if (withdrawn) throw new ApiError(409, 'withdrawn', `advisory ${id} was withdrawn on day ${withdrawn.day}`);
 }
 
 function unknownRelease(body: PackageVersion): ApiError {

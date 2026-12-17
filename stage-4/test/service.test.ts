@@ -69,7 +69,7 @@ test('the dashboard page needs no token and is HTML', async () => {
 test('a write is checked for token, permission, path, body, key, day and state in that order', async () => {
   const { client } = await seeded();
   const path = '/deployments/d1/scans';
-  const good = { day: 5, packages: [] };
+  const good = { day: 20, packages: [] };
   assert.equal((await client.post(path, 'scanner', good, 'k')).status, 200);
   refused(await client.post('/deployments/zz/scans', 'nobody', '{'), 401, 'unauthenticated');
   refused(await client.post('/deployments/zz/scans', 'ops', '{'), 403, 'forbidden');
@@ -77,10 +77,10 @@ test('a write is checked for token, permission, path, body, key, day and state i
   refused(await client.post(path, 'scanner', '{', 'k'), 422, 'validation_failed');
   refused(await client.post(path, 'scanner', good, null), 422, 'validation_failed');
   refused(await client.post(path, 'scanner', good, 'x'.repeat(201)), 422, 'validation_failed');
-  refused(await client.post(path, 'scanner', { day: 1, packages: [] }, 'k'), 409, 'idempotency_key_reuse');
+  refused(await client.post(path, 'scanner', { day: 5, packages: [] }, 'k'), 409, 'idempotency_key_reuse');
   const unknown = [{ package: 'libz', version: '9.9.9' }];
-  refused(await client.post(path, 'scanner', { day: 1, packages: unknown }), 409, 'stale_time');
-  refused(await client.post(path, 'scanner', { day: 5, packages: unknown }), 409, 'unknown_release');
+  refused(await client.post(path, 'scanner', { day: 5, packages: unknown }), 409, 'stale_time');
+  refused(await client.post(path, 'scanner', { day: 6, packages: unknown }), 409, 'unknown_release');
 });
 
 test('a refused write does not raise the day', async () => {
@@ -94,7 +94,7 @@ test('an exposure opens by publication and by scan, keeps its fix-by day, closes
   const open = async () => (await client.get('/exposures')).body.exposures;
   assert.deepEqual(await open(), [{
     deployment_id: 'd1', advisory_id: 'A1', ecosystem: 'plain', package: 'libz', version: '1.0.0', via: ['libz'],
-    opened_day: 3, fix_by: 33, exploited: false, overdue: false,
+    opened_day: 3, fix_by: 33, exploited: false, overdue: false, accepted_until: null,
   }]);
   const scan = (day: number, version: string) =>
     client.post('/deployments/d1/scans', 'scanner', { day, packages: [{ package: 'libz', version }] });

@@ -19,6 +19,8 @@ export interface Attempt {
 }
 
 interface Write {
+  /** The lowest day it may carry; absent for the highest accepted one. */
+  earliest?(fleet: Fleet): number;
   /** What the id in the path names, or 404; absent when the path has no id. */
   find?(fleet: Fleet, id: string): unknown;
   /** `found` is what the id in the path names. */
@@ -56,7 +58,18 @@ export const WRITES = {
     parse: wire.parseFlag,
     prepare: ({ fleet }, advisory: Advisory, body: wire.FlagBody) => fleet.flagExploited(advisory, body),
   },
+  amend: {
+    find: findAdvisory,
+    parse: (body, advisory: Advisory) => wire.parseAmendment(body, advisory.package.ecosystem),
+    prepare: ({ fleet }, advisory: Advisory, body: wire.AmendmentBody) => fleet.amend(advisory, body),
+  },
+  withdraw: {
+    find: findAdvisory,
+    parse: wire.parseWithdrawal,
+    prepare: ({ fleet }, advisory: Advisory, body: wire.WithdrawalBody) => fleet.withdraw(advisory, body),
+  },
   scan: {
+    earliest: (fleet) => fleet.earliestScanDay,
     find: findDeployment,
     parse: wire.parseScan,
     prepare: ({ fleet }, deployment: Deployment, body: wire.ScanBody) => fleet.scan(deployment, body),
@@ -69,6 +82,10 @@ export const WRITES = {
   freeze: {
     parse: wire.parseFreeze,
     prepare: ({ fleet }, _, body: wire.FreezeBody, { teamId }) => fleet.freeze(body, teamId),
+  },
+  accept: {
+    parse: wire.parseAcceptance,
+    prepare: ({ fleet }, _, body: wire.AcceptanceBody, { teamId }) => fleet.acceptRisk(body, teamId),
   },
   plan: {
     parse: wire.parsePlan,
@@ -100,6 +117,11 @@ export class Contents {
 export function find({ fleet }: Contents, name: WriteName, id: string): unknown {
   const write: Write = WRITES[name];
   return write.find?.(fleet, id);
+}
+
+export function earliestDay({ fleet }: Contents, name: WriteName): number {
+  const write: Write = WRITES[name];
+  return write.earliest?.(fleet) ?? fleet.day;
 }
 
 export function parse(state: Contents, name: WriteName, id: string, body: unknown): { day: number } {

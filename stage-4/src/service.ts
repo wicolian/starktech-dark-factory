@@ -7,7 +7,7 @@ import type { Entry } from './replay.ts';
 import type { Fleet } from './state.ts';
 import { foreign, readDocument } from './transfer.ts';
 import * as wire from './wire.ts';
-import { commit, find, parse, prepare } from './writes.ts';
+import { commit, earliestDay, find, parse, prepare } from './writes.ts';
 import type { Attempt, Contents, WriteName } from './writes.ts';
 
 /** The running service: the state, and the journal that makes each answer outlive the process. */
@@ -51,8 +51,9 @@ export class Service {
   /** Runs a parsed write and answers it. The journal has the outcome before memory changes. */
   write(attempt: Attempt, name: WriteName, id: string, body: { day: number }): Answer {
     const state = this.#state;
-    if (body.day < state.fleet.day) {
-      throw new ApiError(409, 'stale_time', `day ${body.day} is before day ${state.fleet.day}`);
+    const earliest = earliestDay(state, name);
+    if (body.day < earliest) {
+      throw new ApiError(409, 'stale_time', `day ${body.day} is before day ${earliest}`);
     }
     const change = prepare(state, attempt, name, id, body);
     const entry: Entry = ['accepted', attempt, name, id, body];

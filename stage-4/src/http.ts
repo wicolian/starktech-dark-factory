@@ -7,7 +7,7 @@ import { signatureOf } from './idempotency.ts';
 import type { Answer } from './idempotency.ts';
 import type { Service } from './service.ts';
 import { advisoryView, deploymentView } from './views.ts';
-import { parseAsOf, parseExposureQuery, parseJson } from './wire.ts';
+import { parseAsOf, parseExposureQuery, parseJson, parseMoment } from './wire.ts';
 import type { WriteName } from './writes.ts';
 
 interface Request {
@@ -56,6 +56,8 @@ const ROUTES: Route[] = [
   { method: 'POST', path: /^\/yanks$/, allowed: ['feed'], write: 'yank' },
   { method: 'POST', path: /^\/advisories$/, allowed: ['feed'], write: 'publish' },
   { method: 'POST', path: /^\/advisories\/([^/]+)\/exploited$/, allowed: ['feed'], write: 'exploited' },
+  { method: 'POST', path: /^\/advisories\/([^/]+)\/amendments$/, allowed: ['feed'], write: 'amend' },
+  { method: 'POST', path: /^\/advisories\/([^/]+)\/withdrawal$/, allowed: ['feed'], write: 'withdraw' },
   {
     method: 'GET',
     path: /^\/advisories\/([^/]+)$/,
@@ -70,7 +72,7 @@ const ROUTES: Route[] = [
     allowed: ['ops', 'team'],
     read: ({ fleet }, { teamId }, id, search) => {
       const deployment = fleet.deployment(id, teamId);
-      return deploymentView(deployment, fleet.readableDay(parseAsOf(search)));
+      return deploymentView(deployment, fleet.reading({ as_of: parseAsOf(search) }).day);
     },
   },
   {
@@ -78,19 +80,20 @@ const ROUTES: Route[] = [
     path: /^\/exposures$/,
     allowed: ['ops', 'team'],
     read: ({ fleet }, { teamId }, _, search) => {
-      const { deployment_id, as_of, ...filter } = parseExposureQuery(search);
-      const day = fleet.readableDay(as_of);
+      const { deployment_id, as_of, known, ...filter } = parseExposureQuery(search);
+      const reading = fleet.reading({ as_of, known });
       const deployment = deployment_id === undefined ? undefined : fleet.deployment(deployment_id, teamId);
-      return fleet.listExposures({ teamId, deployment, day, ...filter });
+      return fleet.listExposures({ teamId, deployment, reading, ...filter });
     },
   },
   { method: 'POST', path: /^\/freezes$/, allowed: ['team', 'ops'], write: 'freeze' },
+  { method: 'POST', path: /^\/acceptances$/, allowed: ['team', 'ops'], write: 'accept' },
   { method: 'POST', path: /^\/plans$/, allowed: ['ops'], write: 'plan' },
   {
     method: 'GET',
     path: /^\/summary$/,
     allowed: ['ops'],
-    read: ({ fleet }, _, __, search) => fleet.summary(fleet.readableDay(parseAsOf(search))),
+    read: ({ fleet }, _, __, search) => fleet.summary(fleet.reading(parseMoment(search))),
   },
 ];
 

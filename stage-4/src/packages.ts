@@ -1,7 +1,9 @@
+import { isUpTo } from './history.ts';
+import type { Moment } from './history.ts';
 import { compareText, firstIndex } from './order.ts';
 import { canonical, compareVersions, inRanges } from './versions/index.ts';
 import type { Ecosystem, Range } from './versions/index.ts';
-import type { AdvisoryBody, PackageId, PackageVersion, ReleaseBody, RequirementBody } from './wire.ts';
+import type { AdvisoryBody, AmendmentBody, PackageId, PackageVersion, ReleaseBody, RequirementBody } from './wire.ts';
 
 export interface Release {
   /** As it was released. */
@@ -45,11 +47,20 @@ export interface Installed {
 export interface Advisory {
   id: string;
   package: Package;
+  likelihood: number;
+  /** What it said when it was published and after each amendment, oldest first. */
+  revisions: Revision[];
+  withdrawn: Moment | null;
+  /** The day from which it has been exploited, and the day the feed said so. */
+  exploitedDay: number | null;
+  flaggedDay: number | null;
+}
+
+/** What an advisory says from `moment` on. */
+export interface Revision {
+  moment: Moment;
   ranges: Range[];
   severity: number;
-  likelihood: number;
-  publishedDay: number;
-  exploitedDay: number | null;
   /** `covers[i]`: the package's release `i` is inside a range. */
   covers: boolean[];
 }
@@ -95,8 +106,10 @@ export class Packages {
     releases.splice(at, 0, release);
     pkg.byVersion.set(canonical(ecosystem, version), release);
     for (let i = at + 1; i < releases.length; i++) releases[i].position = i;
-    for (const advisory of pkg.advisories) {
-      advisory.covers.splice(at, 0, inRanges(ecosystem, version, advisory.ranges));
+    for (const { revisions } of pkg.advisories) {
+      for (const revision of revisions) {
+        revision.covers.splice(at, 0, inRanges(ecosystem, version, revision.ranges));
+      }
     }
     for (const requirement of pkg.requiredBy) {
       const { introduced, fixed } = requirement.range;
@@ -105,20 +118,30 @@ export class Packages {
     }
   }
 
-  addAdvisory(body: AdvisoryBody): Advisory {
+  addAdvisory(body: AdvisoryBody, moment: Moment): Advisory {
     const pkg = this.#package(body);
     const advisory: Advisory = {
       id: body.advisory_id,
       package: pkg,
-      ranges: body.ranges,
-      severity: body.severity,
       likelihood: body.likelihood,
-      publishedDay: body.day,
+      revisions: [{ moment, ranges: body.ranges, severity: body.severity, covers: coversOf(pkg, body.ranges) }],
+      withdrawn: null,
       exploitedDay: null,
-      covers: pkg.releases.map((r) => inRanges(pkg.ecosystem, r.version, body.ranges)),
+      flaggedDay: null,
     };
     pkg.advisories.push(advisory);
     return advisory;
+  }
+
+  /** What the body leaves out stays as it was. */
+  amend({ package: pkg, revisions }: Advisory, { ranges, severity }: AmendmentBody, moment: Moment): void {
+    const before = revisions.at(-1)!;
+    revisions.push({
+      moment,
+      ranges: ranges ?? before.ranges,
+      severity: severity ?? before.severity,
+      covers: ranges ? coversOf(pkg, ranges) : before.covers.slice(),
+    });
   }
 
   /** The package an accepted write names, added when it is the first. */
@@ -144,6 +167,23 @@ export class Packages {
     pkg.requiredBy.push(requirement);
     return requirement;
   }
+}
+
+function coversOf({ ecosystem, releases }: Package, ranges: Range[]): boolean[] {
+  return releases.map(({ version }) => inRanges(ecosystem, version, ranges));
+}
+
+/** Whether the advisory says at that moment that the release is affected. */
+export function coversAt({ revisions, withdrawn }: Advisory, { position }: Release, moment: Moment): boolean {
+  if (withdrawn && isUpTo(withdrawn, moment)) return false;
+  return revisions.findLast((revision) => isUpTo(revision.moment, moment))?.covers[position] ?? false;
+}
+
+/** The severity at the end of `day`, or that of the publication before it. */
+export function severityOn({ revisions }: Advisory, day: number): number {
+  let i = revisions.length - 1;
+  while (i > 0 && revisions[i].moment.day > day) i--;
+  return revisions[i].severity;
 }
 
 /** Names a package in messages, and only that package: also its key. */

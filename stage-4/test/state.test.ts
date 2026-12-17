@@ -22,7 +22,7 @@ function accept(fleet: Fleet, day: number, write: PreparedWrite): any {
   return answer;
 }
 
-const exposures = (fleet: Fleet): any[] => (fleet.listExposures({ teamId: null, limit: 500, day: fleet.day }) as any).exposures;
+const exposures = (fleet: Fleet): any[] => (fleet.listExposures({ teamId: null, limit: 500, reading: { day: fleet.day, known: Infinity } }) as any).exposures;
 const release = (fleet: Fleet, name: string, version: string, day: number) =>
   accept(fleet, day, fleet.release({ ecosystem: 'plain', package: name, version, day, requires: [] }));
 const scan = (fleet: Fleet, id: string, runs: Record<string, string>, day: number) =>
@@ -163,7 +163,7 @@ test('an advisory is published once, flagged once and read by ops only', async (
   const { client } = await fresh();
   const ranges = [{ introduced: '1.0.0', fixed: null }];
   const body = { advisory_id: 'A1', package: 'libz', ranges, severity: 75, likelihood: 120 };
-  const { day, ...advisory } = { ...body, ecosystem: 'plain', published_day: 3, exploited_day: null as number | null, day: 3 };
+  const { day, ...advisory } = { ...body, ecosystem: 'plain', published_day: 3, exploited_day: null as number | null, amended_day: null, withdrawn_day: null, day: 3 };
   assert.deepEqual(await client.post('/advisories', 'feed', { ...body, day }), { status: 201, body: { advisory } });
   const again = await client.post('/advisories', 'feed', { ...body, severity: 1, day });
   assert.deepEqual([again.status, again.body.error.code], [409, 'already_exists']);
