@@ -102,9 +102,11 @@ def load(a):
     c = conn(); day = json.loads(ask(c, req("GET", "/summary", OPS)))["day"]
     deps = [json.loads(ask(c, req("GET", f"/deployments/dep-{i}", OPS)))["deployment"] for i in range(DEPS)]
     end, n, plan_day, plan_lock = time.monotonic() + a.seconds, itertools.count(), [day], threading.Lock()
+    gate = threading.Barrier(50)   # all clients connect at the same moment, with a plan among their first requests
 
     def worker(w):
         r, c = random.Random(w), conn()
+        gate.wait()
         while time.monotonic() < end:
             x, i = r.random(), next(n); past = f"as_of={r.randint(0, day)}" if a.past and r.random() < .5 else ""      # stage 3
             if w == 0:   # one writer moves the day, so its plans are never stale; the others write far enough ahead

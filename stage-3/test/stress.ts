@@ -173,6 +173,7 @@ async function oneDay(day: number): Promise<void> {
   const frozen = random(DEPLOYMENTS);
   const yanked = releases[day * RELEASES % releases.length + 12 + (day >= PACKAGES ? 1 : 0)];
   let plan = '';
+  agent.destroy(); // every client connects again, at the same moment as the one that asks for the plan
   await runAll(shuffled([
     ...flagged.map((a) => () => post('/advisories/{id}/exploited', `/advisories/${a.id}/exploited`, 'feed', 200, { day })),
     () => post('/deployments/{id}/changes', `/deployments/${deploymentId(d)}/changes`, 'ops', 200,
