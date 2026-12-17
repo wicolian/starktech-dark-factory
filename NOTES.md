@@ -74,13 +74,13 @@ Each line: time, seat, decision, reason, commit.
 
 Stage 3:
 
-- 21:22 lead: `requires` follows the body rules of section 4: null, a wrong type, an unknown or missing field, more than 10 entries, the release's own package or a package named twice are 422.
-- 21:22 lead: a requirement counts for `via` as soon as both packages run, also when its range does not hold: "requires" and "holds" are two definitions in the text.
-- 21:22 lead: rule 3 looks only at requirements of or on an upgraded package. One that is broken already between two packages that stay does not block other upgrades of the deployment.
-- 21:22 lead: `as_of` is checked after `limit` and `after` and before an unknown `deployment_id` in the query, as the other query values are. On GET /deployments/{id} the id in the path comes first (section 4).
-- 21:22 lead: the lowest `as_of` after taking over a stage 2 or stage 1 document is part of the state: it survives a restart, an export and the next import, and a reset sets it back to 0.
-- 21:22 lead: the stage 2 rule "every upgrade closes an exposure" is lifted. It was a choice for readers of the plan, not a requirement, and cost 0.5 points. A set now brings upgrades that close nothing by themselves anyway. An upgrade that closes nothing may join when it takes no slot of its own and lowers the expected loss.
-- 21:22 lead: requirements reach the planner as intervals of release positions (`from <= i < until`), because the releases inside a range are neighbours in version order. The planner then compares integers, never version text.
+- 21:13 lead: `requires` follows the body rules of section 4: null, a wrong type, an unknown or missing field, more than 10 entries, the release's own package or a package named twice are 422.
+- 21:13 lead: a requirement counts for `via` as soon as both packages run, also when its range does not hold: "requires" and "holds" are two definitions in the text.
+- 21:13 lead: rule 3 looks only at requirements of or on an upgraded package. One that is broken already between two packages that stay does not block other upgrades of the deployment.
+- 21:13 lead: `as_of` is checked after `limit` and `after` and before an unknown `deployment_id` in the query, as the other query values are. On GET /deployments/{id} the id in the path comes first (section 4).
+- 21:13 lead: the lowest `as_of` after taking over a stage 2 or stage 1 document is part of the state: it survives a restart, an export and the next import, and a reset sets it back to 0.
+- 21:13 lead: the stage 2 rule "every upgrade closes an exposure" is lifted. It was a choice for readers of the plan, not a requirement, and cost 0.5 points. A set now brings upgrades that close nothing by themselves anyway. An upgrade that closes nothing may join when it takes no slot of its own and lowers the expected loss.
+- 21:13 lead: requirements reach the planner as intervals of release positions (`from <= i < until`), because the releases inside a range are neighbours in version order. The planner then compares integers, never version text.
 
 Stage 2:
 
