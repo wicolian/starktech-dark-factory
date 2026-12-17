@@ -1,5 +1,5 @@
 import { daysFrom } from './forecast.ts';
-import { setFinder } from './groups.ts';
+import { groupPackages, type Groups } from './groups.ts';
 import type { FeedRecord } from './record.ts';
 import type { Runner } from './runner.ts';
 import { SCHEDULE_DAYS, type Job, type SameDays } from './schedule.ts';
@@ -22,9 +22,17 @@ const TARGETS = 6;
  */
 export function listCandidates(input: PlannerInput, runners: Runner[], record: FeedRecord): Candidate[] {
   const found = new Map<string, { releases: Moves; shared: boolean; joining: Set<Runner> }>();
-  const setsWith = setFinder(input);
-  for (const [runner, pkg] of exposedPackages(input, runners)) {
-    const releases = bestSet(input, runner, pkg, setsWith);
+  const groups = groupPackages(input);
+  const exposed = exposedPackages(input, runners).map(([runner, pkg]): Exposed => (
+    { runner, pkg, targets: targetsFor(input, runner, pkg, groups.isTied(pkg) ? TARGETS : 1) }
+  ));
+  // The search has a bound, so those with the most to save come first.
+  const worth = ({ runner, pkg, targets }: Exposed) => (targets.length > 0 ? runner.saved(pkg, targets[0]) : 0);
+  const searched = exposed.filter(({ pkg }) => groups.isTied(pkg)).sort((a, b) => worth(b) - worth(a));
+  const best = new Map(searched.map((asked) => [asked, bestSet(input, asked, groups)]));
+  for (const asked of exposed) {
+    const { runner, pkg, targets } = asked;
+    const releases = groups.isTied(pkg) ? best.get(asked) : targets.length > 0 ? new Map([[pkg, targets[0]]]) : null;
     if (!releases) continue;
     const shared = input.packages[pkg].sharesSlot;
     const key = [...releases].map(([pkg, release]) => `${pkg}/${release}`).join(' ') + (shared ? '' : ` ${runner.deployment}`);
@@ -59,22 +67,39 @@ function exposedPackages(input: PlannerInput, runners: Runner[]): [Runner, numbe
   return [...pairs.values()];
 }
 
+/** An exposed package of a deployment with the releases to try for it. */
+interface Exposed {
+  runner: Runner;
+  pkg: number;
+  targets: number[];
+}
+
+/** Up to `count` releases that save the most, best first; of equal ones the newest first. */
+function targetsFor(input: PlannerInput, { runs, saved }: Runner, pkg: number, count: number): number[] {
+  const { releases } = input.packages[pkg];
+  const targets: number[] = [];
+  for (let release = releases.length - 1; release > runs.get(pkg)!; release--) {
+    const value = saved(pkg, release);
+    if (releases[release].yanked || value <= 0) continue;
+    let at = targets.length;
+    while (at > 0 && saved(pkg, targets[at - 1]) < value) at--;
+    if (at < count) targets.splice(at, 0, release);
+    if (targets.length > count) targets.pop();
+  }
+  return targets;
+}
+
 /**
  * The set with an upgrade of the package that saves the most. Sets of plain upgrades are compared
  * by what they save per slot; shared slots are likely to serve other deployments too, so there the
  * whole counts. In order of package.
  */
-function bestSet(input: PlannerInput, runner: Runner, pkg: number, setsWith: ReturnType<typeof setFinder>): Moves | null {
-  const { sharesSlot, releases } = input.packages[pkg];
-  const current = runner.runs.get(pkg)!;
-  const targets = releases
-    .flatMap(({ yanked }, release) => (release > current && !yanked && runner.saved(pkg, release) > 0 ? [release] : []))
-    .sort((a, b) => runner.saved(pkg, b) - runner.saved(pkg, a) || b - a)
-    .slice(0, TARGETS);
+function bestSet(input: PlannerInput, { runner, pkg, targets }: Exposed, groups: Groups): Moves | null {
+  const { sharesSlot } = input.packages[pkg];
   let best: Moves | null = null;
   let most = 0;
   for (const target of targets) {
-    for (const set of setsWith(runner.runs, pkg, target)) {
+    for (const set of groups.setsWith(runner.runs, pkg, target)) {
       const value = savedBy(set, runner) / (sharesSlot ? 1 : set.size);
       if (value > most) {
         most = value;
@@ -120,10 +145,12 @@ function bySameDays(runners: Runner[], releases: Moves, record: FeedRecord): Sam
       const current = runs.get(pkg)!;
       const threats = runner.threats(pkg);
       const later = runner.later(pkg, release) / daysFrom[0];
+      // An advisory that covers both releases counts only when its fix is awaited.
+      const changed = threats.filter(({ covers, unfixed }) => covers[current] !== covers[release] || (covers[release] && unfixed));
       for (let t = 0; t < SCHEDULE_DAYS; t++) {
         if (!open[t]) continue;
         let sum = record.arrivals[pkg] * t * daysFrom[t];
-        for (const { covers, cost, unfixed } of threats) {
+        for (const { covers, cost, unfixed } of changed) {
           if (covers[current]) sum += cost[t];
           if (covers[release]) sum -= cost[t] * (unfixed ? unfixed[t] : 1);
         }

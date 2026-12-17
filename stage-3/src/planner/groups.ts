@@ -10,12 +10,19 @@ const STEPS = 2_000_000;
 /** The most that one answer may take of it. */
 const STEPS_EACH = 5_000;
 
+export interface Groups {
+  /** Whether any requirement is on or of the package. If not, each upgrade of it is a set of its own. */
+  isTied(pkg: number): boolean;
+  /** The smallest sets with an upgrade of the package to the release, for a deployment that runs `runs`. */
+  setsWith(runs: Moves, pkg: number, release: number): readonly Moves[];
+}
+
 /**
- * Finds the smallest sets with an upgrade of a package to a given release. A set never leaves the
- * packages that requirements tie to that one, directly or through others. So the search looks at
- * this group only, and deployments that run the same releases of the group share the answer.
+ * A set never leaves the packages that requirements tie to each other, directly or through others.
+ * So the search looks at such a group only, and deployments that run the same releases of it share
+ * the answer.
  */
-export function setFinder(input: PlannerInput): (runs: Moves, pkg: number, release: number) => readonly Moves[] {
+export function groupPackages(input: PlannerInput): Groups {
   const tied = input.packages.map(() => new Set<number>());
   input.packages.forEach(({ releases }, pkg) => {
     for (const { requires } of releases) {
@@ -69,11 +76,14 @@ export function setFinder(input: PlannerInput): (runs: Moves, pkg: number, relea
     return sets;
   };
 
-  return (runs, pkg, release) => {
-    const group = groupOf(runs, pkg);
-    const key = pkg * 1e6 + release;
-    let sets = answers[group].get(key);
-    if (!sets) answers[group].set(key, (sets = search(group, pkg, release)));
-    return sets;
+  return {
+    isTied: (pkg) => tied[pkg].size > 0,
+    setsWith(runs, pkg, release) {
+      const group = groupOf(runs, pkg);
+      const key = pkg * 1e6 + release;
+      let sets = answers[group].get(key);
+      if (!sets) answers[group].set(key, (sets = search(group, pkg, release)));
+      return sets;
+    },
   };
 }
