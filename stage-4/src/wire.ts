@@ -29,13 +29,19 @@ export interface AdvisoryBody extends PackageId {
   advisory_id: string; ranges: Range[];
   severity: number; likelihood: number; day: number;
 }
-export interface FlagBody { day: number }
+export interface AmendmentBody { day: number; ranges?: Range[]; severity?: number }
+export interface WithdrawalBody { day: number }
+/** `since` is the day from which the advisory has been exploited, when the feed learned of it late. */
+export interface FlagBody { day: number; since?: number }
 export interface ScanBody { day: number; packages: PackageVersion[] }
 export interface ChangeBody { day: number; criticality?: number; windows?: number[] }
 export interface FreezeBody { deployment_id: string; from: number; until: number; day: number }
+export interface AcceptanceBody { deployment_id: string; advisory_id: string; until: number; day: number }
 export interface PlanBody { day: number; slots: number }
-export interface ExposureQuery {
-  deployment_id?: string; ecosystem?: Ecosystem; limit: number; after?: [string, string]; as_of?: number;
+/** The day a read shows, and the day at whose end the service knew that much. `known` never comes alone. */
+export interface MomentQuery { as_of?: number; known?: number }
+export interface ExposureQuery extends MomentQuery {
+  deployment_id?: string; ecosystem?: Ecosystem; limit: number; after?: [string, string];
 }
 
 const ID = /^[A-Za-z0-9_.:-]{1,64}$/;
@@ -90,6 +96,7 @@ const packageName = (x: unknown, at: string) =>
   matching(x, at, PACKAGE, 'a package name of 1 to 64 lower-case letters, digits or -, not starting with -');
 const day = (x: unknown, at = 'day', min = 0) => integer(x, at, min, MAX_DAY);
 const criticality = (x: unknown, at: string) => integer(x, at, 1, 5);
+const severity = (x: unknown) => integer(x, 'severity', 0, 100);
 
 function token(x: unknown, at: string): string {
   if (typeof x !== 'string' || x === '') throw invalid(`${at} must be a non-empty string`);
@@ -130,6 +137,12 @@ function range(x: unknown, at: string, eco: Ecosystem): Range {
     throw invalid(`${at}.introduced must be older than fixed`);
   }
   return { introduced, fixed };
+}
+
+function ranges(x: unknown, eco: Ecosystem): Range[] {
+  const all = list(x, 'ranges', (value, at) => range(value, at, eco));
+  if (all.length < 1 || all.length > 10) throw invalid('ranges must hold 1 to 10 ranges');
+  return all;
 }
 
 function packageVersion(f: Fields, at: string): PackageVersion {
@@ -210,20 +223,35 @@ export function parseYank(x: unknown): YankBody {
 export function parseAdvisory(x: unknown): AdvisoryBody {
   const f = object(x, 'body', ['advisory_id', 'package', 'ranges', 'severity', 'likelihood', 'day'], ['ecosystem']);
   const named = packageId(f, '');
-  const ranges = list(f.ranges, 'ranges', (value, at) => range(value, at, named.ecosystem));
-  if (ranges.length < 1 || ranges.length > 10) throw invalid('ranges must hold 1 to 10 ranges');
   return {
     advisory_id: id(f.advisory_id, 'advisory_id'),
     ...named,
-    ranges,
-    severity: integer(f.severity, 'severity', 0, 100),
+    ranges: ranges(f.ranges, named.ecosystem),
+    severity: severity(f.severity),
     likelihood: integer(f.likelihood, 'likelihood', 0, 1000),
     day: day(f.day),
   };
 }
 
-export function parseFlag(x: unknown): FlagBody {
+/** `eco` is the ecosystem of the advisory, which the body does not name. */
+export function parseAmendment(x: unknown, eco: Ecosystem): AmendmentBody {
+  const f = object(x, 'body', ['day'], ['ranges', 'severity']);
+  const amendment: AmendmentBody = { day: day(f.day) };
+  if (Object.hasOwn(f, 'ranges')) amendment.ranges = ranges(f.ranges, eco);
+  if (Object.hasOwn(f, 'severity')) amendment.severity = severity(f.severity);
+  if (Object.keys(amendment).length === 1) throw invalid('body must have "ranges", "severity" or both');
+  return amendment;
+}
+
+export function parseWithdrawal(x: unknown): WithdrawalBody {
   return { day: day(object(x, 'body', ['day']).day) };
+}
+
+export function parseFlag(x: unknown): FlagBody {
+  const f = object(x, 'body', ['day'], ['since']);
+  const flag: FlagBody = { day: day(f.day) };
+  if (Object.hasOwn(f, 'since')) flag.since = integer(f.since, 'since', 0, flag.day);
+  return flag;
 }
 
 export function parseScan(x: unknown): ScanBody {
@@ -250,6 +278,17 @@ export function parseFreeze(x: unknown): FreezeBody {
   return { deployment_id: id(f.deployment_id, 'deployment_id'), from, until: day(f.until, 'until', from), day: today };
 }
 
+export function parseAcceptance(x: unknown): AcceptanceBody {
+  const f = object(x, 'body', ['deployment_id', 'advisory_id', 'until', 'day']);
+  const today = day(f.day);
+  return {
+    deployment_id: id(f.deployment_id, 'deployment_id'),
+    advisory_id: id(f.advisory_id, 'advisory_id'),
+    until: day(f.until, 'until', today),
+    day: today,
+  };
+}
+
 export function parsePlan(x: unknown): PlanBody {
   const f = object(x, 'body', ['day', 'slots']);
   return { day: day(f.day), slots: integer(f.slots, 'slots', 0, 1000) };
@@ -257,7 +296,7 @@ export function parsePlan(x: unknown): PlanBody {
 
 /** `deployment_id` is passed on as given: one that names nothing is a 404, not a 422. */
 export function parseExposureQuery(q: URLSearchParams): ExposureQuery {
-  const query: ExposureQuery = { limit: 100 };
+  const query: ExposureQuery = { limit: 100, ...parseMoment(q) };
   const limit = q.get('limit');
   if (limit !== null) {
     if (!/^[0-9]+$/.test(limit)) throw invalid('limit must be an integer from 1 to 500');
@@ -271,8 +310,6 @@ export function parseExposureQuery(q: URLSearchParams): ExposureQuery {
     }
     query.after = [ids[0], ids[1]];
   }
-  const asOf = parseAsOf(q);
-  if (asOf !== undefined) query.as_of = asOf;
   const eco = q.get('ecosystem');
   if (eco !== null) query.ecosystem = ecosystem(eco, 'ecosystem');
   const deployment = q.get('deployment_id');
@@ -282,8 +319,23 @@ export function parseExposureQuery(q: URLSearchParams): ExposureQuery {
 
 /** Which days can be read is for the state module. */
 export function parseAsOf(q: URLSearchParams): number | undefined {
-  const asOf = q.get('as_of');
-  if (asOf === null) return undefined;
-  if (!/^[0-9]+$/.test(asOf)) throw invalid('as_of must be an integer, 0 or more');
-  return Number(asOf);
+  return parseDay(q, 'as_of');
+}
+
+/** `as_of` and `known`, each only when it is given. Which days can be read is for the state module. */
+export function parseMoment(q: URLSearchParams): MomentQuery {
+  const as_of = parseAsOf(q);
+  if (as_of === undefined) {
+    if (q.has('known')) throw invalid('known needs as_of beside it');
+    return {};
+  }
+  const known = parseDay(q, 'known');
+  return known === undefined ? { as_of } : { as_of, known };
+}
+
+function parseDay(q: URLSearchParams, name: string): number | undefined {
+  const given = q.get(name);
+  if (given === null) return undefined;
+  if (!/^[0-9]+$/.test(given)) throw invalid(`${name} must be an integer, 0 or more`);
+  return Number(given);
 }

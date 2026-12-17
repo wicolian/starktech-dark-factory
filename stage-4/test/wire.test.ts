@@ -130,6 +130,42 @@ test('advisory', () => {
 test('flag', () => {
   checkShape(wire.parseFlag, { day: 9 });
   refusesValues(wire.parseFlag, {}, 'day', NOT_DAYS);
+  checkShape(wire.parseFlag, { day: 9, since: 9 }, ['since']);
+  checkShape(wire.parseFlag, { day: 9, since: 0 }, ['since']);
+  refusesValues(wire.parseFlag, { day: 9 }, 'since', [10, ...NOT_DAYS]);
+});
+
+test('amendment needs at least one of ranges and severity, with bounds in the ecosystem of the advisory', () => {
+  const r = { introduced: '1.0.0', fixed: '1.3.0' };
+  const good = { day: 12, ranges: [r], severity: 85 };
+  const parse = (x: unknown) => wire.parseAmendment(x, 'plain');
+  checkShape(parse, good, ['ranges', 'severity']);
+  checkShape(parse, { day: 12, severity: 0 });
+  checkShape(parse, { day: 12, ranges: Array(10).fill(r) });
+  refused(() => parse({ day: 12 }), 'neither');
+  refusesValues(parse, good, 'day', NOT_DAYS);
+  refusesValues(parse, good, 'severity', [-1, 101, 1.5, '1', true, null]);
+  refusesValues(parse, good, 'ranges', [[], Array(11).fill(r), null, r, [{ introduced: '1.3.0', fixed: '1.3.0' }]]);
+  refusesValues(parse, good, 'ecosystem', ['plain']);
+  // 1!0 is newer than 2 in heron, and no version in plain.
+  const epoch = { day: 12, ranges: [{ introduced: '2', fixed: '1!0' }] };
+  assert.deepEqual(wire.parseAmendment(epoch, 'heron'), epoch);
+  refused(() => parse(epoch), 'heron bounds in plain');
+});
+
+test('withdrawal', () => {
+  checkShape(wire.parseWithdrawal, { day: 14 });
+  refusesValues(wire.parseWithdrawal, {}, 'day', NOT_DAYS);
+});
+
+test('acceptance', () => {
+  const good = { deployment_id: 'd1', advisory_id: 'A1', until: 40, day: 12 };
+  checkShape(wire.parseAcceptance, good);
+  checkShape(wire.parseAcceptance, { ...good, until: 12 });
+  refusesValues(wire.parseAcceptance, good, 'until', [11, ...NOT_DAYS]);
+  refusesValues(wire.parseAcceptance, good, 'day', NOT_DAYS);
+  refusesValues(wire.parseAcceptance, good, 'deployment_id', BAD_IDS);
+  refusesValues(wire.parseAcceptance, good, 'advisory_id', BAD_IDS);
 });
 
 test('scan', () => {
@@ -174,6 +210,18 @@ test('exposure query', () => {
   assert.deepEqual(parse('limit=500&after=d1/A1&deployment_id=d1'), { limit: 500, after: ['d1', 'A1'], deployment_id: 'd1' });
   assert.deepEqual(parse('limit=1&after=d%2F1'), { limit: 1, after: ['d', '1'] });
   assert.deepEqual(parse('as_of=0'), { limit: 100, as_of: 0 });
+  assert.deepEqual(parse('known=12&as_of=3'), { limit: 100, as_of: 3, known: 12 });
   for (const q of ['as_of=', 'as_of=-1', 'as_of=1.0', 'as_of=x', 'limit=0', 'limit=501', 'limit=', 'limit=1.5', 'limit=-1', 'limit=%2B5', 'limit=1e2', 'limit=0x5', 'limit=abc',
-    'after=', 'after=d1', 'after=d1/', 'after=/A1', 'after=/', 'after=a/b/c', 'after=a%20b/c']) refused(() => parse(q), q);
+    'after=', 'after=d1', 'after=d1/', 'after=/A1', 'after=/', 'after=a/b/c', 'after=a%20b/c',
+    'known=3', 'known=', 'as_of=x&known=3']) refused(() => parse(q), q);
+});
+
+test('the moment of a read: as_of, and known only beside it', () => {
+  const parse = (q: string) => wire.parseMoment(new URLSearchParams(q));
+  assert.deepEqual(parse('limit=x'), {});
+  assert.deepEqual(parse('as_of=7'), { as_of: 7 });
+  assert.deepEqual(parse('as_of=0&known=0'), { as_of: 0, known: 0 });
+  for (const q of ['known=0', 'known=x', 'as_of=&known=1', ...['', '-1', '1.0', '1e1', '%2B1', 'x'].map((known) => `as_of=1&known=${known}`)]) {
+    refused(() => parse(q), q);
+  }
 });
