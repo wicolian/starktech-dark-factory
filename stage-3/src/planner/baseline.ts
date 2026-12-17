@@ -1,4 +1,5 @@
 import { Plan } from './plan.ts';
+import type { Moves } from './sets.ts';
 import type { PlannedUpgrade, PlannerInput } from './types.ts';
 import { exposureWeight } from './weight.ts';
 
@@ -19,18 +20,23 @@ export function baselinePlan(input: PlannerInput): PlannedUpgrade[] {
         a.exposure.advisory - b.exposure.advisory,
     )
     .map(({ exposure }) => exposure);
-  const walk = (most: number): boolean => {
-    let added = false;
-    for (const exposure of ranked) {
-      const { pkg } = input.advisories[exposure.advisory];
-      const set = plan.setFor(exposure.deployment, pkg, plan.closing(exposure), most);
-      if (!set) continue;
-      plan.add(exposure.deployment, set);
-      added = true;
-      if (most > 1) break;
-    }
-    return added;
+  const single = (exposure: PlannerInput['exposures'][number]): Moves | null => {
+    const { pkg } = input.advisories[exposure.advisory];
+    const upgrades = plan.closing(exposure).map((release) => new Map([[pkg, release]]));
+    return upgrades.find((upgrade) => plan.allows(exposure.deployment, upgrade)) ?? null;
   };
-  while (walk(1) || walk(Infinity));
+  const fewest = (exposure: PlannerInput['exposures'][number]): Moves | null =>
+    plan.setFor(exposure.deployment, input.advisories[exposure.advisory].pkg, plan.closing(exposure));
+  const walk = (find: typeof single, most: number): boolean => {
+    let added = 0;
+    for (const exposure of ranked) {
+      const upgrades = find(exposure);
+      if (!upgrades) continue;
+      plan.add(exposure.deployment, upgrades);
+      if (++added === most) break;
+    }
+    return added > 0;
+  };
+  while (walk(single, Infinity) || walk(fewest, 1));
   return plan.upgrades;
 }

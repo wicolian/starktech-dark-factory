@@ -1,9 +1,9 @@
 import { fixDays } from '../risk.ts';
 import { costForecast, pendingFix } from './forecast.ts';
 import type { FeedRecord } from './record.ts';
-import { releasesOn, type Releases } from './requirements.ts';
 import { isOpen } from './rules.ts';
 import { SCHEDULE_DAYS } from './schedule.ts';
+import type { Moves } from './sets.ts';
 import type { PlannerInput } from './types.ts';
 
 /** An advisory on a package, as it concerns one deployment. */
@@ -19,7 +19,8 @@ export interface Threat {
 export interface Runner {
   deployment: number;
   criticality: number;
-  runs: Releases;
+  /** The release of each package it runs. */
+  runs: Moves;
   /** Whether it can be upgraded on each coming day. */
   open: boolean[];
   /** The advisories on a package it runs, open on it or not. */
@@ -40,7 +41,7 @@ export function listRunners(input: PlannerInput, record: FeedRecord): Runner[] {
   const fixByOf = new Map(input.exposures.map((x) => [x.deployment * total + x.advisory, x.fixBy]));
 
   return input.deployments.map((deployment, d) => {
-    const runs = releasesOn(deployment);
+    const runs = new Map(deployment.runs.map(({ pkg, release }) => [pkg, release]));
     const threats = keep((pkg) =>
       advisoriesOf[pkg].map((index) => {
         const { covers, severity } = input.advisories[index];

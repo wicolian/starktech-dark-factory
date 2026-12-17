@@ -1,22 +1,22 @@
 import { daysFrom } from './forecast.ts';
 import type { FeedRecord } from './record.ts';
-import { firstBroken, newerReleases, type Releases } from './requirements.ts';
 import type { Runner } from './runner.ts';
 import { SCHEDULE_DAYS, type Job, type SameDays } from './schedule.ts';
+import { allowed, joiningSets, type Moves } from './sets.ts';
 import type { PlannerInput } from './types.ts';
 
 /** Upgrades that belong together, by package, and the deployments that take their part of them, lowest first. */
 export interface Candidate extends Job {
-  releases: Releases;
+  releases: Moves;
   deployments: number[];
 }
 
-/** Releases tried for an exposed package: those that save the most. 3 and 12 scored the same. */
+/** Moves tried for an exposed package: those that save the most. */
 const TARGETS = 6;
-/** Upgrades in a set: more than 4 gained about half a point, more than 5 nothing. */
+/** Upgrades in a set. */
 const LARGEST_SET = 5;
-/** Sets looked at for one release. They bound the work of a plan; twice as many did not score better. */
-const SETS_TRIED = 150;
+/** Sets looked at for one release, the smallest first. */
+const SETS_TRIED = 20;
 
 /**
  * For each package exposed on a deployment, the set of upgrades that saves the most and leaves
@@ -24,7 +24,7 @@ const SETS_TRIED = 150;
  * other deployment joins that loses nothing by it.
  */
 export function listCandidates(input: PlannerInput, runners: Runner[], record: FeedRecord): Candidate[] {
-  const found = new Map<string, { releases: Releases; shared: boolean; joining: Set<Runner> }>();
+  const found = new Map<string, { releases: Moves; shared: boolean; joining: Set<Runner> }>();
   for (const [runner, pkg] of exposedPackages(input, runners)) {
     const releases = bestSet(input, runner, pkg);
     if (!releases) continue;
@@ -47,7 +47,7 @@ export function listCandidates(input: PlannerInput, runners: Runner[], record: F
 }
 
 /** The part of a set that a deployment can take: the packages it runs in an older release. */
-export function partOf(releases: Releases, { runs }: Runner): Releases {
+export function partOf(releases: Moves, { runs }: Runner): Moves {
   return new Map([...releases].filter(([pkg, release]) => (runs.get(pkg) ?? Infinity) < release));
 }
 
@@ -66,68 +66,42 @@ function exposedPackages(input: PlannerInput, runners: Runner[]): [Runner, numbe
  * by what they save per slot; shared slots are likely to serve other deployments too, so there the
  * whole counts. In order of package.
  */
-function bestSet(input: PlannerInput, runner: Runner, pkg: number): Releases | null {
-  const targets = newerReleases(input, runner.runs, pkg)
-    .filter((release) => runner.saved(pkg, release) > 0)
+function bestSet(input: PlannerInput, runner: Runner, pkg: number): Moves | null {
+  const { sharesSlot, releases } = input.packages[pkg];
+  const current = runner.runs.get(pkg)!;
+  const targets = releases
+    .flatMap(({ yanked }, release) => (release > current && !yanked && runner.saved(pkg, release) > 0 ? [release] : []))
     .sort((a, b) => runner.saved(pkg, b) - runner.saved(pkg, a) || b - a)
     .slice(0, TARGETS);
-  let best: Releases | null = null;
+  let best: Moves | null = null;
   let most = 0;
   for (const target of targets) {
-    const set = bestSetWith(input, runner, pkg, target);
-    if (!set) continue;
-    const saved = input.packages[pkg].sharesSlot ? set.saved : set.saved / set.releases.size;
-    if (saved > most) {
-      most = saved;
-      best = set.releases;
+    let tried = 0;
+    for (const set of joiningSets({ ...ALONE, input, deployment: runner.deployment, pkg, targets: [target] })) {
+      const value = savedBy(set, runner) / (sharesSlot ? 1 : set.size);
+      if (value > most) {
+        most = value;
+        best = set;
+      }
+      if (++tried === SETS_TRIED) break;
     }
   }
   return best && new Map([...best].sort(([a], [b]) => a - b));
 }
 
-/**
- * Follows the ways to mend the first broken requirement, as `smallestSet` does, newest releases
- * first, and keeps the set that saves the most among those it has the time to look at.
- */
-function bestSetWith(
-  input: PlannerInput,
-  runner: Runner,
-  pkg: number,
-  target: number,
-): { releases: Releases; saved: number } | null {
-  let best: { releases: Releases; saved: number } | null = null;
-  let tried = 0;
-  const search = (releases: Releases, saved: number) => {
-    if (++tried > SETS_TRIED) return;
-    const broken = firstBroken(input, runner.runs, releases);
-    if (!broken) {
-      if (!best || saved > best.saved) best = { releases, saved };
-      return;
-    }
-    if (releases.size === LARGEST_SET) return;
-    const { holder, requirement } = broken;
-    const ways = [
-      [requirement.pkg, requirement.from, requirement.until],
-      [holder, 0, Infinity],
-    ];
-    for (const [pkg, from, until] of ways) {
-      if (releases.has(pkg)) continue;
-      for (const release of newerReleases(input, runner.runs, pkg).reverse()) {
-        if (release < from || release >= until) continue;
-        search(new Map([...releases, [pkg, release]]), saved + runner.saved(pkg, release));
-      }
-    }
-  };
-  search(new Map([[pkg, target]]), runner.saved(pkg, target));
-  return best;
+/** A set on its own, with a slot for each of its upgrades. */
+const ALONE = { planned: new Map(), free: LARGEST_SET, newSlot: () => true };
+
+function savedBy(set: Moves, runner: Runner): number {
+  let sum = 0;
+  for (const [pkg, release] of set) sum += runner.saved(pkg, release);
+  return sum;
 }
 
 /** Whether the deployment may take its part of the set, and loses nothing by it. */
-function joins(input: PlannerInput, runner: Runner, releases: Releases): boolean {
+function joins(input: PlannerInput, runner: Runner, releases: Moves): boolean {
   const part = partOf(releases, runner);
-  let saved = 0;
-  for (const [pkg, release] of part) saved += runner.saved(pkg, release);
-  return part.size > 0 && saved >= 0 && !firstBroken(input, runner.runs, part);
+  return part.size > 0 && savedBy(part, runner) >= 0 && allowed(input, runner.deployment, part);
 }
 
 /**
@@ -135,7 +109,7 @@ function joins(input: PlannerInput, runner: Runner, releases: Releases): boolean
  * clear the advisories that arrive in the meantime, and a fix that is named but not released yet
  * may be out.
  */
-function bySameDays(runners: Runner[], releases: Releases, record: FeedRecord): SameDays[] {
+function bySameDays(runners: Runner[], releases: Moves, record: FeedRecord): SameDays[] {
   const groups = new Map<string, SameDays>();
   for (const runner of runners) {
     const { open, criticality, runs } = runner;
@@ -164,7 +138,7 @@ function bySameDays(runners: Runner[], releases: Releases, record: FeedRecord): 
  * See `Job.again`: the advisories that arrived and the named fixes that came out since the last
  * time. The first runner stands for all: they differ only in when an exposure is overdue.
  */
-function savedAgain([{ threats }]: Runner[], releases: Releases, record: FeedRecord): Float64Array[] {
+function savedAgain([{ threats }]: Runner[], releases: Moves, record: FeedRecord): Float64Array[] {
   const table = Array.from({ length: SCHEDULE_DAYS }, () => new Float64Array(SCHEDULE_DAYS));
   for (const [pkg, release] of releases) {
     const awaited = threats(pkg).filter(({ covers, unfixed }) => unfixed && covers[release]);
