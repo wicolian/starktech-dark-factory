@@ -35,6 +35,9 @@ const SHOWN_THOUGH_STOPPED = 0.001;
 /** Rounds that refine the share carried out and the stops of teams: the two depend on each other. */
 const ROUNDS = 5;
 
+/** A scan arrives at most so many days late (R53). */
+const LATEST_SCAN = 14;
+
 /** Days looked back, a quarter. It bounds the work of a plan. */
 const RECORD_DAYS = 90;
 
@@ -51,17 +54,19 @@ interface Asked {
 
 export function carriedOut(input: PlannerInput): CarriedOut {
   const { day: today, deployments } = input;
-  const history = countOnce(input.history.filter(({ day }) => day > today - RECORD_DAYS));
+  const recent = input.history.filter(({ day }) => day > today - RECORD_DAYS);
+  const history = countOnce(recent);
   const asked = history.flatMap((plan) => askedBy(plan, input));
-  const reported = reportedWithin(history, today);
+  const reported = reportedByNow(history, today, scannedDays(recent, today));
   /** The chance that no scan shows any of the upgrades, given the share that is carried out. */
   const silence = ({ day, upgrades, answered }: Asked, share: number): number => {
     const allFailed = (1 - share) ** upgrades.length;
-    return answered ? allFailed : allFailed + (1 - allFailed) * (1 - reported(today - day));
+    return answered ? allFailed : allFailed + (1 - allFailed) * (1 - reported(day));
   };
 
   // Where no team shows anything of a day's plan, the scanner may be silent, so that says nothing about
-  // the teams. If all of them stop at once, or the only one there is, the planner cannot tell and waits.
+  // the teams. If all of them stop at once, or the only one there is, the planner cannot tell. It then
+  // takes their upgrades for done for up to two weeks, and asks for others first.
   const daysWithScans = new Set(asked.filter(({ shown }) => shown > 0).map(({ day }) => day));
   const firstDay = history[0]?.day ?? today;
   const teams = 1 + deployments.reduce((most, { team }) => Math.max(most, team), -1);
@@ -89,7 +94,7 @@ export function carriedOut(input: PlannerInput): CarriedOut {
     for (const { day, deployment, upgrades, shown: own, answered } of asked) {
       const going = 1 - stopped[deployments[deployment].team][day - firstDay];
       shown += own;
-      expected += own + going * (upgrades.length - own) * (answered || own > 0 ? 1 : reported(today - day));
+      expected += own + going * (upgrades.length - own) * (answered || own > 0 ? 1 : reported(day));
     }
     share = Math.min(MOST_CARRIED_OUT, shown / expected);
   }
@@ -100,7 +105,7 @@ export function carriedOut(input: PlannerInput): CarriedOut {
     share,
     hidden: open.map((plans, deployment) => {
       const going = plans.map(({ day }) => 1 - stopped[deployments[deployment].team][day - firstDay]);
-      return hiddenUpgrades(plans, going, share, (day) => reported(today - day));
+      return hiddenUpgrades(plans, going, share, reported);
     }),
     goesOn(deployment, ahead) {
       const now = stopped[deployments[deployment].team][today - firstDay];
@@ -163,21 +168,40 @@ function askedBy({ day, upgrades }: PlannerInput['history'][number], { deploymen
   return asked;
 }
 
-/** The chance that an upgrade carried out was seen so many days after its plan, from those seen so far. */
-function reportedWithin(history: PlannerInput['history'], today: number): (days: number) => number {
+/**
+ * Counts the days after one day, up to another, on which any upgrade was reported. The other days say
+ * nothing of the upgrades that wait for a scan. Once no scan can be on its way, all days count.
+ */
+function scannedDays(history: PlannerInput['history'], today: number): (after: number, until: number) => number {
+  /** For each day, how many days up to it had a report. */
+  const upTo = new Array<number>(today + 1).fill(0);
+  for (const { upgrades } of history) for (const { seenDay } of upgrades) if (seenDay !== null) upTo[seenDay] = 1;
+  for (let day = 1; day <= today; day++) upTo[day] += upTo[day - 1];
+  return (after, until) => (until - after > LATEST_SCAN ? until - after : upTo[until] - upTo[after]);
+}
+
+/** The chance that an upgrade carried out on a day is reported by now, from how long the reports so far took. */
+function reportedByNow(
+  history: PlannerInput['history'],
+  today: number,
+  daysBetween: (after: number, until: number) => number,
+): (day: number) => number {
   const firstDay = history[0]?.day ?? today;
   const seen = new Array<number>(today - firstDay + 2).fill(0);
   let all = START_CASES;
   for (const { day, upgrades } of history) {
     for (const { seenDay } of upgrades) {
       if (seenDay === null) continue;
-      seen[Math.max(1, seenDay - day)]++;
+      seen[Math.max(1, daysBetween(day, seenDay))]++;
       all++;
     }
   }
   let sum = START_CASES * START_NEXT_DAY;
   const shares = seen.map((count) => (sum += count) / all);
-  return (days) => (days > 0 ? shares[days] : 0);
+  return (day) => {
+    const days = daysBetween(day, today);
+    return days > 0 ? shares[days] : 0;
+  };
 }
 
 /**

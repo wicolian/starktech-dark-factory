@@ -40,6 +40,12 @@ function planned(day: number, deployments: number[], after: number | null, pkg =
   };
 }
 
+/** The plans, with one more upgrade each day, of the second deployment, that is reported the next day. So the scanner is not silent. */
+const daily = (plans: PlannerInput['history']): PlannerInput['history'] => Array.from({ length: TODAY }, (_, day) => ({
+  day, slots: 10,
+  upgrades: [...plans.find((plan) => plan.day === day)?.upgrades ?? [], ...planned(day, [1], 1, 100 + day).upgrades],
+}));
+
 /** The chance that the first deployment runs the newer release. */
 const chanceOf = (input: PlannerInput): number => carriedOut(input).hidden[0].get(0)?.chance ?? 0;
 
@@ -50,7 +56,7 @@ test('an upgrade that no scan shows may be done, and less likely so the longer t
   const others = [1, 2, 3, 4, 5, 6, 7, 8];
   const record = [1, 2, 3, 4, 5].map((late) => planned(10 + late, others, late, late));
   const silentFor = (days: number) => chanceOf({
-    ...fleet([0, ...others.map(() => 1)]), history: [...record, planned(TODAY - days, [0], null)],
+    ...fleet([0, ...others.map(() => 1)]), history: daily([...record, planned(TODAY - days, [0], null)]),
   });
   assert.ok(silentFor(1) < 1);
   for (const days of [1, 2, 3, 4]) assert.ok(silentFor(days) > silentFor(days + 1), `${days} days`);
@@ -71,7 +77,7 @@ test('silence says less where scans usually come late', () => {
   const others = [1, 2, 3, 4, 5, 6, 7, 8];
   const usualDelay = (days: number) => chanceOf({
     ...fleet([0, ...others.map(() => 1)]),
-    history: [...[10, 11, 12, 13, 14].map((day) => planned(day, others, days, day)), planned(TODAY - 3, [0], null)],
+    history: daily([...[10, 11, 12, 13, 14].map((day) => planned(day, others, days, day)), planned(TODAY - 3, [0], null)]),
   });
   assert.ok(usualDelay(6) > usualDelay(1));
 });
@@ -189,7 +195,13 @@ test('days on which no scan shows anything say nothing about the teams', () => {
   }
   for (const deployment of input.deployments) deployment.lastScanDay = 30;
   for (const deployment of [...OURS, ...THEIRS]) assert.ok(carriedOut(input).goesOn(deployment, 0) > 0.9);
-  assert.ok(chanceOf(input) > 0.3, 'the upgrades may be done');
+  assert.ok(chanceOf(input) > 0.8, `the upgrades are likely done, and not reported: ${chanceOf(input)}`);
+});
+
+test('a scan comes at most 14 days late, so a longer silence does speak against an upgrade', () => {
+  const silentFor = (days: number) => chanceOf({ ...fleet([0]), history: [planned(TODAY - days, [0], null)] });
+  assert.ok(silentFor(14) > 0.8);
+  assert.ok(silentFor(15) < 0.6);
 });
 
 test('an upgrade asked of a team that has stopped is likely not done', () => {
