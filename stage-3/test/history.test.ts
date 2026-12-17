@@ -142,3 +142,28 @@ test('as_of is a day from 0 to the highest accepted one', async () => {
   assert.equal(await code('/exposures?deployment_id=zz&as_of=7', 'ops'), 404);
   assert.equal(await code('/summary?as_of=99', 'team-1'), 403);
 });
+
+test('a past day shows the version text, the via and the exposure of that day', async () => {
+  const { client } = await fresh();
+  const wren = (name: string, version: string) => ({ ecosystem: 'wren', package: name, version });
+  await client.post('/releases', 'feed', { ...wren('libz', '1.0.0'), day: 0 });
+  await client.post('/releases', 'feed', { ...wren('libz', '1.1.0'), day: 0 });
+  await client.post('/releases', 'feed',
+    { ...wren('api', '1.0.0'), day: 0, requires: [{ package: 'libz', range: range(null, null) }] });
+  await client.post('/advisories', 'feed',
+    { advisory_id: 'A1', ...wren('libz', ''), version: undefined, ranges: [range(null, '1.1.0')], severity: 50, likelihood: 0, day: 0 });
+  const scans: [number, ReturnType<typeof wren>[]][] = [
+    [1, [wren('libz', '1.0.0')]],
+    [2, [wren('libz', '1.0.0+linux')]], // the same version, written otherwise
+    [3, [wren('libz', '1.0.0+linux'), wren('api', '1.0.0')]],
+    [4, [wren('libz', '1.1.0')]],
+    [5, [wren('libz', '1.0.0')]], // opened and closed on one day
+    [5, [wren('libz', '1.1.0')]],
+    [6, [wren('libz', '1.0.0')]], // a new exposure
+  ];
+  for (const [day, packages] of scans) await client.post('/deployments/d1/scans', 'scanner', { day, packages });
+  const shown = async (day: number) => (await client.get(`/exposures?as_of=${day}`)).body.exposures
+    .map((e: any) => [e.version, e.via.join(' '), e.opened_day].join(', '));
+  assert.deepEqual(await Promise.all([0, 1, 2, 3, 4, 5, 6].map(shown)),
+    [[], ['1.0.0, libz, 1'], ['1.0.0+linux, libz, 1'], ['1.0.0+linux, api, 1'], [], [], ['1.0.0, libz, 6']]);
+});
