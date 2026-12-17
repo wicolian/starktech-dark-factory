@@ -103,6 +103,9 @@ Stage 4:
 - 23:05 lead: `known` is cut by order of acceptance. Any accepted request with a later `day` makes the cut, also a plan or a token. After the cut only two kinds of request can say something about a day up to `known`: late scans and flags with `since`. Everything else is dated after `known`.
 - 23:05 lead: the highest day of an imported stage 1, 2 or 3 document is the lowest day for late scans and for `known`. It is part of the state like the lowest `as_of`: it survives a restart, an export and the next import, and a reset lifts it.
 - 23:05 lead: a late scan may name any version released by the time it arrives, whatever the release's `day`: section 8 asks only that it has been released.
+- 23:10 builder: a deployment keeps its standing for every moment at which it changed. A late scan replays that one deployment from the scan's day to the present, at most 14 days: the scan, later scans, and news of advisories, in order of their moments. What stood there before is kept next to it with the highest day at which it was replaced, which is all that `known` needs (`Timeline.revise` in `history.ts`).
+- 23:10 builder: an advisory keeps every revision of its ranges and severity with its moment. `fix_by` is worked out when it is read, so an amendment of the severity touches no exposure.
+- 23:10 builder: `history[].upgrades` tells the planner two days: that of the scan that first shows the upgrade, and the highest day by which that scan had arrived. A late scan of an earlier day replaces both.
 
 Stage 3:
 
