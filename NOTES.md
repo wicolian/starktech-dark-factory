@@ -313,3 +313,46 @@ Deployments open on the same days are added up, so cost stays bounded.
 | No release fixes it | 1.9 | 3.7 |
 
   Freezes account for under 0.1 of it.
+
+### Held-out run of 9c4291c
+
+Seeds 9301-9316, never used for a choice. Played by `factory/checks/estimate.py` against containers
+limited to one CPU. Losses in millions; the safe version is 0bad61f.
+
+| Seed | Starting policy | Safe version | 9c4291c | Safe score | 9c4291c score |
+|---|---|---|---|---|---|
+| 9301 | 47.1 | 20.3 | 21.0 | 56.8 | 55.4 |
+| 9302 | 49.0 | 19.0 | 19.0 | 61.2 | 61.1 |
+| 9303 | 71.0 | 22.0 | 22.0 | 69.0 | 69.0 |
+| 9304 | 47.1 | 18.7 | 18.7 | 60.2 | 60.2 |
+| 9305 | 68.4 | 21.3 | 21.5 | 68.8 | 68.5 |
+| 9306 | 43.7 | 13.9 | 14.4 | 68.1 | 67.0 |
+| 9307 | 44.1 | 18.9 | 19.1 | 57.2 | 56.5 |
+| 9308 | 30.3 | 15.1 | 15.6 | 50.1 | 48.6 |
+| 9309 | 42.4 | 19.5 | 19.1 | 54.1 | 54.9 |
+| 9310 | 54.2 | 18.0 | 18.9 | 66.8 | 65.1 |
+| 9311 | 62.7 | 21.1 | 21.4 | 66.3 | 65.8 |
+| 9312 | 44.1 | 17.5 | 17.7 | 60.4 | 59.8 |
+| 9313 | 45.9 | 17.4 | 17.6 | 62.1 | 61.6 |
+| 9314 | 58.3 | 18.9 | 19.1 | 67.5 | 67.2 |
+| 9315 | 62.7 | 29.7 | 29.5 | 52.6 | 53.0 |
+| 9316 | 37.7 | 18.5 | 18.7 | 50.8 | 50.4 |
+| Mean | 50.5 | 19.4 | 19.6 | 60.8 | 60.3 |
+
+- **Better than the starting policy on all 16. Not better than the safe version:** 0.5 points lower on
+  average, lower on 13 of 16, at worst 1.7 (9310). Leaving out any one seed keeps the mean difference
+  between -0.6 and -0.4.
+- **Why**, from replaying the same quarters offline (equal to the live loss on all 16, for both versions):
+
+| Mean score, seeds 9301-9316 | Worth fades 3% a day | 5% a day |
+|---|---|---|
+| With free upgrades | 60.8 (0bad61f) | 60.8 (5ed2a2f) |
+| Every upgrade closes an exposure | 60.3 | 60.3 (9c4291c) |
+
+  The lead's rule on free upgrades costs what was measured before it was decided, about 0.5. The gain of the 5% fade
+  on the tuning and selection seeds (0.2 to 0.4) did not hold: here it is 0.0 and -0.1.
+- Answer times of 9c4291c over 93,855 calls: p99 16 ms, slowest 93 ms, with the judge's probes running alongside.
+  No rule broken. Full volume on one CPU, measured by the builder: `/plans` p99 96 ms.
+- Worst case, 9308: 15.6 left, of which 8.5 is neither exploited nor overdue, 3.0 exploited, 1.1 overdue, 3.0
+  not fixable by any release. Typical case, 9312: 17.7 left, split 12.0, 1.3, 1.5, 3.0.
+- These seeds are now used up: the next confirmation needs fresh ones.
