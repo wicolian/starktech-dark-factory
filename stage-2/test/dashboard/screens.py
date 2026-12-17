@@ -45,7 +45,7 @@ def take(browser, theme, width):
     page.evaluate("document.querySelector('h2').scrollIntoView()")
     shot('2-open-list')
     held = []
-    page.route('**/summary', held.append)
+    page.route('**/summary', lambda route: held.append(route))
     named('dashboard-refresh').click()
     page.evaluate('scrollTo(0, 0)')
     shot('4-reading-again')

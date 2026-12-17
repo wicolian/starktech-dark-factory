@@ -243,7 +243,7 @@ def survives_a_bad_service(browser):
     check('a lost connection hides the fleet', (screen.fleet_parts(), screen.page.locator('#failure').is_visible()), (0, True))
     screen.page.unroute('**/exposures?*')
     screen.open()
-    screen.page.route('**/summary', held.append)
+    screen.page.route('**/summary', lambda route: held.append(route))
     screen.named('dashboard-refresh').click()
     screen.page.locator('#failure').wait_for(timeout=12_000)
     check('no answer in 10 seconds is a failure', screen.fleet_parts(), 0)
