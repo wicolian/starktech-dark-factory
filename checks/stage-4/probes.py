@@ -499,7 +499,10 @@ def stage3_fuzz():
 
 class Baseline(model4.Model):
     """For a service with PLANNER=baseline: its plan must be one the starting policy can give."""
-    judge_plan = p3.Baseline.judge_plan
+    def judge_plan(self, day, slots, body):
+        got = super().judge_plan(day, slots, body); want = [(u["deployment_id"], (u["ecosystem"], u["package"]), model4.key(u["ecosystem"], u["version"])) for u in got]
+        if self.baseline(day, slots, want) is None: raise model4.PlanFault(f"A starting policy: day {day}, slots {slots}: for example {j(self.baseline(day, slots))[:500]}, observed {j(got)[:500]}")
+        return got
 
 
 # -- older probes --------------------------------------------------------------------------------
