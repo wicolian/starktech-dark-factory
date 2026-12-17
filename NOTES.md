@@ -130,11 +130,30 @@ Stage 1:
 
 ## Next stage
 
-Work for later. Nothing is open.
+Work for later.
 
 - Done: the designer's read of the planner as a new developer, five items. Unit tests for the parts that look
   ahead came in stage 2 (0ab15cf). The overview in `index.ts`, reasons and limits for the constants, one meaning
   for "share" and the simpler `sumExtra` came at the start of stage 3 (ee16fc3), with the same plans.
+
+Open: the designer's read of the stage 3 planner (7dd967c) as a new developer, for the start of stage 4. Items 2 to 7 must leave every plan the same.
+
+1. **Reuse and bounds in `sets.ts` have no unit test.** Seven faults planted there (wrong reuse of an answer, no bound, no
+   answer past the bound) all pass the planner's unit tests. The code itself is right: 77,116 questions on plans that grow
+   over three deployments, against every combination, gave no wrong answer, also with a bound of 10 steps. That check finds three
+   kinds of these faults and should become a unit test. The rest need a test that uses up the bound.
+2. **`sets.ts` does three jobs in 654 lines:** what fits together, the search for the fewest upgrades, the search for any set.
+   Its opening comment explains only the second. Three files would read in order.
+3. **State hidden behind the input object.** Answers are kept per `PlannerInput`, and are right only while one plan grows. A
+   comment says so, nothing enforces it. `groups.ts` builds a made-up `PlannerInput` to get a second store. An object that
+   `Plan` and `groups.ts` each create would show this.
+4. **The limits are spread over three files:** `TARGETS`, `LARGEST_SET`, `SETS_TRIED`, `STEPS`, `STEPS_EACH`, `FEWEST_STEPS`,
+   `PLAN_STEPS`. `Query.steps` limits `joiningSets` only; `joiningSet` and `anySet` ignore it without a word.
+5. **One thing, several names.** A deployment is a `Runner` in `candidates.ts`, a `Fleet` in `sets.ts` and a group in `groups.ts`,
+   while `Fleet` in `state.ts` is all deployments.
+6. **`listCandidates` does four things:** picks the releases to try, orders the search, merges equal sets, finds who joins.
+7. **"May go alone" is checked in two places,** `setFor` in `plan.ts` and `search` in `groups.ts`, and the overview in `index.ts`
+   does not mention `groups.ts` or the bounds.
 
 ## How much loss is left to win: stage 3 (builder)
 
@@ -172,18 +191,22 @@ Mean loss by the first thing that kept the exposure open:
 Every search of a plan counts down steps: each state it looks at costs as many as the running packages have releases
 together. `PLAN_STEPS` and `FEWEST_STEPS` in `sets.ts` bound the questions of a plan, `STEPS` in `groups.ts` the
 candidates. Past the bound for the fewest upgrades, the answer is any set that may join; past the bound for any set, "none found".
-Planner inputs recorded from the judge's probe `tight_sets` of 77fbc6c, on a busy machine:
+Measured with the planner of 7dd967c on a busy laptop, for the planner alone:
 
 | Input | Fewest upgrades | Any set | Slowest plan |
 |---|---|---|---|
-| As recorded: 5 or 300 equal deployments, 30 packages that require each other, 12 or 1,000 slots | reached in some | never reached, at most 89% used | 0.2 s |
-| All of them with 300 equal deployments | reached in most | reached by the baseline on one shape with 12 slots | 0.3 s |
-| Six of them with 300 deployments that run different releases, 12, 30 and 1,000 slots: 18 plans for each planner | reached in some | reached in 3 plans of the policy, 5 of the baseline | 0.8 s |
+| `tight_sets` of 77fbc6c: 5 or 300 equal deployments, 30 packages that require each other, 12 or 1,000 slots | reached by some | not reached, at most 89% used | 0.4 s |
+| All of its shapes with 300 equal deployments | reached by most | reached by the baseline on one shape with 12 slots | 0.5 s |
+| Six shapes with 300 deployments that run different releases, 12, 30 and 1,000 slots: 18 plans for each planner | reached by some | reached in 3 plans of the policy, 5 of the baseline | 1.0 s (0.8 s at 55531fa, less busy) |
+| Judge's stage 2 fleet, 180 plans | not reached | not reached | 0.2 s |
+| Judge's hard fleet, 180 plans | not reached, at most 5% used | not reached | 0.2 s |
 
-- **Where "any set" is reached, a plan may leave a slot unused although a set exists.** Only made-up fleets did that.
-- The judge's hard fleet (180 plans) and three tuning quarters (540 plans) never reach a bound in `sets.ts`, and every plan
-  is the same as without it. The hard fleet uses at most 31% of the plan's steps for the fewest upgrades.
+- **Where "any set" is reached, a plan may leave a slot unused although a set exists.** Of the inputs above, only made-up ones did that.
+- **55531fa reached the bound for the fewest upgrades on an ordinary fleet:** in 31 of the 180 plans of the judge's stage 2 fleet.
+  The filling then took older releases (found by the optimizer). I had compared plans only on the hard fleet and three tuning
+  quarters. Since 7dd967c an upgrade that may join alone needs no search.
 - With few slots, `anySet` is exact: compared with every combination on 10,000 small fleets.
+- Not measured here: the builder's fleet, which `stress.ts --scans 300` makes.
 
 ## Challenge to the stage 3 planner (designer)
 

@@ -11,13 +11,14 @@ Each stage folder is a complete service with its own `Dockerfile` and `RUN.md`.
 
 | Folder | What it holds | State |
 |---|---|---|
-| `stage-2/` | The newest. Adds four package ecosystems, withdrawn releases, freezes, a dashboard, and taking over the state of a stage 1 service | accepted by the judge seat at commit 9c4291c |
+| `stage-3/` | The newest. Adds requirements between packages, the top-level packages that bring a vulnerable one in, reading the fleet as it was on an earlier day, and taking over the state of a stage 1 or stage 2 service | verdict: **open** |
+| `stage-2/` | Adds four package ecosystems, withdrawn releases, freezes, a dashboard, and taking over the state of a stage 1 service | accepted by the judge seat at commit 9c4291c |
 | `stage-1/` | HTTP API that tracks what deployments run, what they are exposed to, and the daily patch plan | accepted by the judge seat at commit 632686f |
 
 With Docker installed:
 
 ```sh
-cd stage-2
+cd stage-3
 docker build -t exposure . && docker run -d --name exposure -e PORT=8080 -p 8080:8080 exposure
 curl -i http://localhost:8080/health
 ```
@@ -30,9 +31,9 @@ token is then `ops`):
 python3 test/dashboard/seed.py http://localhost:8080
 ```
 
-![The dashboard with sample data: how many exposures are exploited, overdue and open, the risk, and the list](stage-2/screens/2-open-light-desktop.png)
+![The dashboard with sample data: how many exposures are exploited, overdue and open, the risk, and the list](stage-3/screens/2-open-light-desktop.png)
 
-`RUN.md` in the folder covers stored state, the move from stage 1, and tests. `FEATURES.md` says what
+`RUN.md` in the folder covers stored state, the move from stage 1 or 2, and tests. `FEATURES.md` says what
 the service does and which module does it, so start there to read the code.
 
 ## Find your way around

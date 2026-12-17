@@ -75,6 +75,7 @@ it the next message. Without this rule, two seats can wait for each other with n
 | It works on the author's machine only | `gate.sh`: fresh clone, clean build, no network, the stated limits |
 | An answer is lost in a crash | Hard kill and restart, then a recorded set of reads is compared |
 | It is too slow on a smaller machine | Full data volume on one CPU, with a target five times stricter than the limit |
+| A small input is the slow one | Small inputs with every degree of tightness: easy, only large answers, no answer at all |
 | A better score comes from lucky cases | Separate cases for tuning, for confirmation and for the judge |
 | One seat's view goes untested | A second seat challenges the decision logic from the text before reading it |
 | A screen works but is hard to read | The running page is operated by script at phone and desktop width, with a screenshot of every state in both themes, and the designer and the judge look at them |
@@ -114,6 +115,17 @@ becomes a check and a line in `LEARNING.md`.
   more, and the limit for that is 200 ms. Reusing results within one plan brought it to 96 ms, with the
   same plans.
 
+- **Five systems that stopped the service.** In stage 3, upgrades can require each other. Plans were fast for a
+  fleet at full volume, yet a probe with 5 deployments and 30 tightly tied packages waited more than 10 seconds
+  for one plan. The search now has a bound on its work, and the judge's hardest cases are solved without reaching it.
+- **The same defect in a larger form.** The owner of the fix also tried 300 equal deployments, which nobody had asked
+  for: 19.6 s at first. The judge made it a probe, and that probe then failed on the fixed version, for another reason.
+- **A bound that changed ordinary plans.** The fix kept every plan the same on one full-volume fleet and on three sample
+  quarters. On another full-volume fleet the bound ran out in 31 of 180 plans, and some upgrades went to older
+  releases. The seat that took over the commit found it by comparing plans there too.
+- **Waiting behind a slow plan.** New clients waited up to 0.4 s longer than connected ones after a long plan. The service
+  now answers one request per turn. The slowest answer fell from 730 to 266 ms, for about 14% fewer answers per second.
+
 ## Design choices and what they cost
 
 | Choice | Why | Cost |
@@ -143,32 +155,43 @@ becomes a check and a line in `LEARNING.md`.
   now name the files of the current stage.
 - **A gain did not last.** Discounting the future faster scored 0.2 to 0.4 points better on the cases used
   to choose it, and no better on 16 new ones. Judge a small gain on new cases before counting it.
-- **Full volume came late.** The slow plans above showed up after the first measurements of the new
+- **Full volume came late.** The slow plans of stage 2 showed up after the first measurements of the new
   decision logic, not before. Run the full-volume files on the first joined commit.
+
+- **Two seats changed one file.** In stage 3 two seats worked on the same search at the same time, although each file has
+  one owner. Messages crossed, the fix was merged twice, and everything was measured again each time. Agree
+  on the interface first, and let one seat push to the file.
+- **A speed finding was closed too early.** It was checked on 15 of 180 days. On all of them the slowest plan took almost
+  three times as long. Close it only on the full file.
+- **A probe asked for more than the text.** It happened twice, and each time a seat spent time on a defect that was none.
+  Quote the sentence that a finding breaks before sending it.
 
 ## Tried and dropped
 
 | Idea | Why it was dropped |
 |---|---|
 | Add the expected cost of future problems to the ranking | Urgent work waited, and the score fell |
-| Plan every item weeks ahead against sampled futures | Worse than a much simpler discount on fresh cases |
+| Plan every item weeks ahead against sampled futures (stage 1) | Worse than a much simpler discount on fresh cases |
 | Add that discount on top of the newer planner | It counted the same effect twice |
 | Stop counting cost at an assumed end date | It scored higher, but the requirements give no such date |
 | Upgrade more systems for free when they share a slot (stage 2) | About 0.5 points better, but a reader of the plan could not see why those systems change |
 | Visit each shared group only once (stage 2) | The score fell from about 62 to 42 |
+| Charge a set of upgrades for the problems it makes impossible to fix later (stage 3) | On tiny fleets 0.9% above the best possible loss instead of 2.9%, but no gain in 18 full quarters, and the slowest plans took over a second |
+| Halve the search work again (stage 3) | The worst quarter fell by up to 1 point |
 
 ## Time and spend
 
 | | Value |
 |---|---|
-| Time per stage | Stage 1: 41 minutes, 19:49 to 20:30. Stage 2: 40 minutes, 20:30 to 21:10. Later stages: **at the end** |
+| Time per stage | Stage 1: 41 minutes, 19:49 to 20:30. Stage 2: 40 minutes, 20:30 to 21:10. Stage 3: from 21:10, end **open**. Later stages: **at the end** |
 | Model spend per seat | **at the end**, from `usage.json` |
-| RETURNs per stage | Stages 1 and 2: none. Later stages: **at the end** |
-| Share of the starting policy's loss avoided, mean over 8 cases the judge chose | Stage 1: 57.3%, worst case 52.5%. Stage 2: 62.2%, worst case 53.7%. Later stages: **at the end** |
+| RETURNs per stage | Stages 1 and 2: none. Stage 3: **open**. Later stages: **at the end** |
+| Share of the starting policy's loss avoided, mean over 8 cases the judge chose | Stage 1: 57.3%, worst case 52.5%. Stage 2: 62.2%, worst case 53.7%. Stage 3: **open**. Later stages: **at the end** |
 
 Times come from the commits: from the setup commit, or the end of the stage before, to the recorded
 verdict. In stage 1, every endpoint was on the main branch after 12 minutes.
 
 The stage 2 version that shipped is not the best scoring one. An earlier version scored 62.4% on the
 judge's cases and 0.5 points more on 16 others. The difference is the rule that every upgrade must
-close an exposure, which the lead chose so that each line of a plan has a reason.
+close an exposure, which the lead chose so that each line of a plan has a reason. Stage 3 lifted that rule,
+because sets bring in such upgrades anyway.
