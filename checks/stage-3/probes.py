@@ -318,6 +318,38 @@ def tight_few_slots():
         for day, slots in enumerate((2, 3, 4, 5, 6, 8, r.randint(8, 12), 1000)): s.plan(day, slots)
 
 
+@probe("Plans, rules 3 and 4 with 1 to 8 slots, for a service that has spent whatever it allows itself for searching")
+def spent_search():
+    """12 deployments run a ring with 88 ways to start and none that closes; no two of them run the same, so no answer serves two.
+    They come first in every order. The other 18 have small sets of every size, often with more than one way, and few slots."""
+    for n in range(ARGS.rounds):
+        r = random.Random(f"{ARGS.seed}-spent-{n}"); e = ECOS[n % len(ECOS)]; v = lambda i: f"1.{i}.0" if e in ("plain", "wren") else f"1.{i}"; s = scene(); top = {}
+        rg = lambda a, b: {"introduced": v(a), "fixed": v(b)}; ring = ["a0", "a1", "a2"]; crit = [5] * 12 + [r.randint(1, 5) for _ in range(18)]
+        s.reset(world(deployments=[{"deployment_id": f"d{i:02}", "team_id": "t1", "criticality": c, "windows": list(range(7))} for i, c in enumerate(crit)]))
+        for j, p in enumerate(ring):
+            for i in range(100): s.rel(e, p, v(i), [{"package": ring[(j + 1) % 3], "range": rg((i + 1) % 100, (i + 1) % 100 + 1)}])
+        for i in range(12): s.rel(e, "b", v(i))
+        eq(s.adv("A", e, "a0", (None, v(12)))[0], 201, "setup: the advisory on the ring")
+        for i in range(12): s.scan(f"d{i:02}", [(e, p, v(0)) for p in ring] + [(e, "b", v(i))])
+        teams = [[f"t{g}{x}" for x in "abcdef"[:r.randint(3, 6)]] for g in range(6)]
+        for team in teams:
+            for p in team: top[p] = r.randint(2, 5); s.rel(e, p, v(0))
+            for p in team:
+                for i in range(1, top[p] + 1):
+                    others = r.sample([q for q in team if q != p], min(len(team) - 1, r.choice([1, 1, 2, 2, 3]) if p == team[0] else r.choice([0, 1, 1, 2])))
+                    s.rel(e, p, v(i), [{"package": q, "range": (lambda a: rg(a, r.randint(a + 1, top[q] + 1)))(r.randint(1, top[q]))} for q in others])
+            s.adv(f"B-{team[0]}", e, team[0], (None, v(1)))
+            if r.random() < .5: s.adv(f"B-{team[1]}", e, team[1], (None, v(r.randint(1, 2))))
+        for i in range(12, 30): s.scan(f"d{i:02}", [(e, p, v(0)) for g in r.sample(teams, r.choice([1, 1, 2])) for p in g])
+        search = s.m.sets; none = {}
+        def sets(d, day, mine, p, a, taken, left, *more):  # what has no set with a million slots has none with fewer
+            if d >= "d12": return search(d, day, mine, p, a, taken, left, *more)
+            if d not in none: none[d] = next(search(d, day, {}, p, a, set(), 10**6), None) is None
+            eq(none[d] and not mine, True, f"setup: {d} has no set"); return iter(())
+        s.m.sets = sets
+        for day, slots in enumerate((1, 2, 3, 4, 5, 6, 8)): s.plan(day, slots)
+
+
 def maze(e, pairs, ring, last):
     """p00 needs a chain of pairs, then a ring. Of two that stand side by side in a pair or the ring one has to be low and one high:
     a ring of odd length has no answer, though every single requirement can be met, and every pair doubles the ways to find that out.
