@@ -3,6 +3,10 @@ import { firstIndex } from './order.ts';
 /**
  * A value and what it was before: one entry per day on which it changed, as it stood at the
  * end of that day. Values are replaced, never changed in place, so a past day keeps its own.
+ *
+ * Whatever a read with `as_of` shows needs a past. A new field that can change more than once goes
+ * into a value kept here, as `Standing` is. One that is set once keeps the day it was set instead, as
+ * `exploitedDay` does. What no such read shows keeps only its present: freezes, yanks and plans.
  */
 export class Timeline<Value> {
   #first: Value;

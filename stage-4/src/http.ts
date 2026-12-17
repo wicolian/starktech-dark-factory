@@ -5,9 +5,10 @@ import { dashboardPage } from './dashboard/index.ts';
 import { ApiError, invalid } from './errors.ts';
 import { signatureOf } from './idempotency.ts';
 import type { Answer } from './idempotency.ts';
-import type { Service, WriteName } from './service.ts';
-import { advisoryView, deploymentView } from './state.ts';
+import type { Service } from './service.ts';
+import { advisoryView, deploymentView } from './views.ts';
 import { parseAsOf, parseExposureQuery, parseJson } from './wire.ts';
+import type { WriteName } from './writes.ts';
 
 interface Request {
   method: string;
