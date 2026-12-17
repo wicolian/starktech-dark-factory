@@ -161,6 +161,7 @@ Stage 1:
 - 20:05 builder: a missing or invalid Idempotency-Key is checked together with the body, after the path ids.
 - 20:06 designer: `POST /_test/import` blocks every other request while it runs: 0.86 s at the default load on a laptop, 2.2 to 5.2 s with every deployment scanned every day on one CPU (limit 10 s). Accepted by the lead, because it happens only on an explicit import.
 - 20:08 judge: port plan. 20200 reference model, 20201 candidate under probes, 20202 and 20203 planted faults, 20204 to 20209 estimator (`--port 20204 --jobs 3`).
+- 23:30 judge: port plan for stage 4. 20200 candidate under probes or for the gate's dashboard check; 20201 to 20203 frozen stages 1 to 3 for planted faults; 20205 to 20207 the same for probes; 20208 service to build request files; 20209 planted faults. The estimator uses 20202 to 20209 (`--port 20202 --jobs 4`), with the others stopped.
 - 20:14 designer: a scan recomputes exposures only for packages it adds, moves or removes. An unchanged package keeps its exposures, because publication opens new ones as they come. Covered by a comparison with a full recomputation in `test/state.test.ts` (R2, R19, R21).
 
 ## Next stage

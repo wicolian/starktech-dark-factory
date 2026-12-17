@@ -8,7 +8,7 @@
   probes.py BASE --only s3_example,s3_plan_fleets3,s3_fuzz3 --exact-baseline     BASE runs with PLANNER=baseline
   probes.py --list
 """
-import argparse, copy, importlib.util, json, os, random, sys, time, traceback
+import argparse, copy, fcntl, importlib.util, json, os, random, sys, time, traceback
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -523,6 +523,11 @@ def main():
     ARGS.base = ARGS.base.rstrip("/"); only = ARGS.only.split(",") if ARGS.only else None; passed, failed, skipped = [], [], []
     unknown = [n for n in only or [] if n not in ("s1", "s2", "s3", "s4") and n not in {x[0] for x in PROBES}]
     if unknown: print(f"no such probe: {unknown}"); return 2
+    held = []      # every probe resets the services it uses, so a service serves one run at a time
+    for url in filter(None, (ARGS.base, ARGS.stage1, ARGS.stage2, ARGS.stage3)):
+        os.makedirs(".scratch", exist_ok=True); held.append(open(f".scratch/in-use-{url.rstrip('/').split(':')[-1]}", "w"))
+        try: fcntl.flock(held[-1], fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError: print(f"{url} is in use by another run of probes"); return 2
     for name, req, c, needs, f in PROBES:
         kind = name[:2] if name[:3] in ("s1_", "s2_", "s3_") else "s4"
         if only and name not in only and kind not in only: continue
