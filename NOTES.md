@@ -64,6 +64,9 @@ Stage 2:
 - 20:35 lead: releasing a version that was yanked is still 409 already_released: it is released, only not a target.
 - 20:35 lead: answers repeated after a stage 1 import keep their stage 1 form, without `ecosystem`. They must survive a restart and a second export of the stage 2 service.
 - 20:35 lead: `packages` holds no freeze or yank field; the requirements name none.
+- 20:37 builder: the stage 2 export is `exposure-state-2`. A stage 1 document keeps its lines as they are and gets one line `["upgraded"]` after them, in the journal and in every later export: what stands before it was answered in the stage 1 form (R35).
+- 20:37 builder: a repeated request gets its stored first answer before any refusal of its path or body, so a stage 1 refusal keeps its exact text although stage 2 would now word it differently or accept the request (R25, R35).
+- 20:37 builder: `test/stage-1-export.json` is the export of the frozen stage 1 service after 34 writes, one of every kind and every refusal it stores, with the exact text of every answer.
 
 Stage 1:
 

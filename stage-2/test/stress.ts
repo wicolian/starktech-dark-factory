@@ -98,9 +98,18 @@ function shuffled<T>(items: T[]): T[] {
 }
 
 const range = (n: number) => Array.from({ length: n }, (_, i) => i);
-const version = (release: number) => `1.${release}.0`;
+const ECOSYSTEMS = ['plain', 'wren', 'heron', 'crane'];
+/** Each ecosystem's version of a release, as released and as a scan may write it. */
+const WRITTEN: ((release: number) => [string, string])[] = [
+  (r) => [`1.${r}.0`, `1.${r}.0`],
+  (r) => [`1.${r}.0-rc.1`, `1.${r}.0-rc.1+build.7`],
+  (r) => [`1.${r}`, `0!1.${r}.0`],
+  (r) => [`1:1.${r}~rc1-1`, `1:01.0${r}~rc1-01`],
+];
+const version = (p: number, release: number) => WRITTEN[p % 4](release)[0];
+const releaseOf = (text: string) => Number.parseInt(text.split('.')[1]);
 const deploymentId = (d: number) => `d${String(d).padStart(3, '0')}`;
-const packageName = (p: number) => `pkg-${p}`;
+const packageId = (p: number) => ({ ecosystem: ECOSYSTEMS[p % 4], package: `pkg-${p}` });
 
 /** Half of each package's releases and a third of the advisories are there on day 0. */
 const releases = range(PACKAGES).flatMap((p) => range(RELEASES).map((r) => ({
@@ -115,7 +124,7 @@ const runs = range(DEPLOYMENTS).map(() =>
   new Map(shuffled(range(PACKAGES)).slice(0, RUNS).map((p) => [p, random(10)])));
 
 function scan(d: number, day: number): Job {
-  const packages = [...runs[d]].map(([p, r]) => ({ package: packageName(p), version: version(r) }));
+  const packages = [...runs[d]].map(([p, r]) => ({ ...packageId(p), version: WRITTEN[p % 4](r)[random(2)] }));
   return () => post('/deployments/{id}/scans', `/deployments/${deploymentId(d)}/scans`, 'scanner', 200, { day, packages });
 }
 
@@ -124,7 +133,7 @@ function read(day: number): Job {
   const kind = random(10);
   if (kind < 3) return () => get('/exposures', `/exposures?limit=500&after=${deploymentId(d)}/A0`);
   if (kind < 4) return () => get('/exposures', '/exposures?limit=500', `team-${d % TEAMS}`);
-  if (kind < 5) return () => get('/exposures', `/exposures?deployment_id=${deploymentId(d)}`);
+  if (kind < 5) return () => get('/exposures', `/exposures?ecosystem=${ECOSYSTEMS[d % 4]}&limit=${d % 2 ? 50 : 500}`);
   if (kind < 7) return () => get('/deployments/{id}', `/deployments/${deploymentId(d)}`);
   if (kind < 9) return () => get('/summary', '/summary');
   const known = advisories.filter((a) => a.day < day || a.day === 0);
@@ -139,10 +148,10 @@ const reads = (count: number, day: number) => range(count).map(() => read(day));
 async function oneDay(day: number): Promise<void> {
   await runAll([
     ...releases.filter((r) => r.day === day).map(({ p, r }) => () =>
-      post('/releases', '/releases', 'feed', 201, { package: packageName(p), version: version(r), day })),
+      post('/releases', '/releases', 'feed', 201, { ...packageId(p), version: version(p, r), day })),
     ...advisories.filter((a) => a.day === day).map((a) => () =>
       post('/advisories', '/advisories', 'feed', 201, {
-        advisory_id: a.id, package: packageName(a.p), ranges: [{ introduced: null, fixed: version(a.fixed) }],
+        advisory_id: a.id, ...packageId(a.p), ranges: [{ introduced: null, fixed: version(a.p, a.fixed) }],
         severity: random(101), likelihood: random(1001), day,
       })),
   ]);
@@ -150,11 +159,16 @@ async function oneDay(day: number): Promise<void> {
 
   const flagged = advisories.filter((a) => a.exploited >= 0 && Math.max(a.exploited, a.day) === day);
   const d = random(DEPLOYMENTS);
+  const frozen = random(DEPLOYMENTS);
+  const yanked = releases[day * RELEASES % releases.length + 12 + (day >= PACKAGES ? 1 : 0)];
   let plan = '';
   await runAll(shuffled([
     ...flagged.map((a) => () => post('/advisories/{id}/exploited', `/advisories/${a.id}/exploited`, 'feed', 200, { day })),
     () => post('/deployments/{id}/changes', `/deployments/${deploymentId(d)}/changes`, 'ops', 200,
       { day, criticality: 1 + random(5), windows: shuffled(range(7)).slice(0, 1 + random(7)) }),
+    () => post('/freezes', '/freezes', `team-${frozen % TEAMS}`, 201,
+      { deployment_id: deploymentId(frozen), from: day + 1, until: day + 1 + random(10), day }),
+    () => post('/yanks', '/yanks', 'feed', 200, { ...packageId(yanked.p), version: version(yanked.p, yanked.r), day }),
     async () => { plan = await post('/plans', '/plans', 'ops', 201, { day, slots: Number(options.slots) }); },
     ...reads(Number(options.reads), day),
   ]));
@@ -163,7 +177,7 @@ async function oneDay(day: number): Promise<void> {
   const changed = new Set<number>();
   for (const upgrade of JSON.parse(plan).plan.upgrades) {
     const deployment = Number(upgrade.deployment_id.slice(1));
-    runs[deployment].set(Number(upgrade.package.slice(4)), Number(upgrade.version.split('.')[1]));
+    runs[deployment].set(Number(upgrade.package.slice(4)), releaseOf(upgrade.version));
     changed.add(deployment);
   }
   for (const other of shuffled(range(DEPLOYMENTS))) {
