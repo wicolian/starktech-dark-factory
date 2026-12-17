@@ -156,6 +156,33 @@ Open: the designer's read of the stage 3 planner (7dd967c) as a new developer, f
 7. **"May go alone" is checked in two places,** `setFor` in `plan.ts` and `search` in `groups.ts`, and the overview in `index.ts`
    does not mention `groups.ts` or the bounds.
 
+Open: the builder's read of `state.ts`, `history.ts`, `service.ts` and `transfer.ts` (041e436) as a new developer, for the start
+of stage 4. `transfer.ts` is easy to follow. Item 1 is the proposed first commit: it only moves code, so every answer, plan and export must stay the same.
+
+1. **`state.ts` does four jobs in 592 lines:** what is stored, writes, what reads show, and the planner's input. The split:
+
+   | File | Holds |
+   |---|---|
+   | `packages.ts` (new) | Packages, releases, requirements and advisories; everything that keeps release positions right |
+   | `exposures.ts` (new) | `Exposure` and `Standing`; what opens or closes with a scan or an advisory |
+   | `views.ts` (new) | The JSON of advisories, deployments, exposures and the summary, as functions that change nothing |
+   | `planner-input.ts` (new) | `#plannerInput`, and from the plan back to ids and versions (`#decide`) |
+   | `state.ts` | `Fleet`: finds things, checks and prepares writes, knows which days can be read |
+
+2. **Release positions are kept right in three places.** A new release shifts `position`, the `covers` of each advisory and the
+   `from` and `until` of each requirement, while `publish` and `#require` build the same data from nothing. A fourth list that
+   is forgotten there gives wrong answers without an error. In `packages.ts` this becomes one function.
+3. **The past is kept in two ways.** A deployment has a `Timeline`; an advisory has `exploitedDay`, compared with the day asked for.
+   Freezes, yanks and plans have no past at all, because nothing reads it. No comment says which way a new field should take.
+4. **Two rules of `Fleet` are kept only by its caller.** Days must not go back, which `Timeline.set` relies on, and `accept` must follow
+   every `commit`, or the summary is an old one. `service.ts` does both. `Fleet` could do the second itself.
+5. **The comment on `PreparedWrite` is not exact.** It says nothing has changed before `commit`, but `scan` already fills `installed`.
+   That does no harm: it only remembers how a known release was written.
+6. **`service.ts` has the running service and the rebuilding from history in one file.** `replay`, the `upgraded` lines and the forms of older answers
+   grow with every stage and belong in a `replay.ts`. The first of those lines carries no number, the second carries 2.
+7. **`history.ts` is not the history.** It holds `Timeline`, while "history" elsewhere means the lines of journal and export, which are also
+   called records and entries. `timeline.ts` would say what it is.
+
 ## How much loss is left to win: stage 3 (builder)
 
 Mean losses in millions on sample quarters 531 to 536 of three worlds, played offline with the planner of 792968d. Each row below the planner changes one thing and keeps the rest.
