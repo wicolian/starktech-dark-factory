@@ -78,6 +78,10 @@ Losses in millions, played offline on sample quarters with the planner of 16baf2
 - Ranking packages that attract advisories lower (benefit divided by `1 + 3 x 7 x rate x share covering the newest release`) loses 4.1% less than the planner of 16baf24 on fresh seeds 511 to 516.
 - Tried and dropped: planning each deployment and package 21 days ahead against the advisories its package should expect, as averages or as 8 sampled futures. On the same fresh seeds it loses 2% to 3% more than the discount.
 
+## Stage 1 verdict
+
+ACCEPT 632686f by judge at 20:30, tree a19e0bc00e74849200007bb85ae427d80faa3588, recorded in `FREEZE`. 19:49 to 20:30, no RETURN. Score on unseen seeds 7001 to 7008: mean 57.3, worst 52.5 (safe version 53.7). One planner (763a12b) was withdrawn before its verdict, because constants matched the sample world.
+
 ## Next stage: clean-up found while reading the code
 
 - The severity bands and the factors 10 and 5 are written in `state.ts` and in `planner/weight.ts`. Keep them in one place, or the planner may work against a different loss. `checks/stage-1/faults.py` looks for one of these lines in `state.ts`.
