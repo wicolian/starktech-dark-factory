@@ -622,4 +622,5 @@ earlier safe version.
   is left without its best quarter. Shared is better in 6 of 8, staggered in all 8.
 - **What is left of the starting loss** in standard: 1.8% fell while no fix was out, 6.8% is
   exploited exposures, 9.0% overdue ones, 10.9% the rest.
-- **Offline only.** The live comparison on three of these quarters is still to come.
+- **Live and offline are equal.** The table is offline. The judge played 9401-9403 live in every profile on 041e436: all
+  nine losses match it to the last digit. The judge's own live score on 7201-7208 is in "Stage 3 verdict".
