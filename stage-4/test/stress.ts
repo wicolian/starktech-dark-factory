@@ -1,6 +1,6 @@
 /**
  * Drives a running service at the full data volume with 50 requests in flight and reports
- * the latency of each endpoint. It resets the service first.
+ * the latency of each endpoint, and when an answer took over 500 ms. It resets the service first.
  *
  *   node test/stress.ts http://localhost:8080 [--days 180] [--scans 100] [--reads 200] [--slots 100]
  *
@@ -60,6 +60,7 @@ function call(endpoint: string, path: string, token: string, expected: number, b
         const list = times.get(endpoint);
         if (list) list.push(took);
         else times.set(endpoint, [took]);
+        if (took > 500) console.log(`${new Date().toISOString()} ${endpoint} took ${took.toFixed(0)} ms`);
         if (answer.statusCode !== expected) failures.push(`${endpoint} ${path}: ${answer.statusCode} ${text.slice(0, 200)}`);
         resolve(text);
       });
