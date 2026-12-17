@@ -1,9 +1,12 @@
-import { ApiError } from './errors.ts';
+import { ApiError, invalid } from './errors.ts';
+import { Timeline } from './history.ts';
+import { compareText, firstIndex } from './order.ts';
 import { plan } from './planner/index.ts';
 import type { PlannedUpgrade, PlannerInput } from './planner/index.ts';
 import { fixDays, weightOf } from './risk.ts';
 import { canonical, compareVersions, inRanges } from './versions/index.ts';
 import type { Ecosystem, Range } from './versions/index.ts';
+import { topLevelOf } from './via.ts';
 import type {
   AdvisoryBody,
   ChangeBody,
@@ -13,6 +16,7 @@ import type {
   PackageVersion,
   PlanBody,
   ReleaseBody,
+  RequirementBody,
   ResetBody,
   ScanBody,
   YankBody,
@@ -25,9 +29,18 @@ interface Release {
   yanked: boolean;
   /** Where it stands in its package's `releases`. */
   position: number;
+  requires: Requirement[];
 }
 
-/** Known from its first release or advisory on. */
+/** The releases of `package` inside `range` are those at `from` up to, but excluding, `until`. */
+interface Requirement {
+  package: Package;
+  range: Range;
+  from: number;
+  until: number;
+}
+
+/** Known from the first release, advisory or requirement that names it. */
 interface Package {
   ecosystem: Ecosystem;
   name: string;
@@ -36,6 +49,8 @@ interface Package {
   /** By canonical version, so that every way to write a version finds its release. */
   byVersion: Map<string, Release>;
   advisories: Advisory[];
+  /** Those of any release on this package. */
+  requiredBy: Requirement[];
 }
 
 /** What a scan found: a release, and the version as the scan wrote it. */
@@ -65,12 +80,17 @@ interface Exposure {
 export interface Deployment {
   id: string;
   teamId: string;
+  freezes: { from: number; until: number }[];
+  standing: Timeline<Standing>;
+}
+
+/** What can be read of a deployment as of a day. Never changed in place. */
+interface Standing {
   criticality: number;
   windows: number[];
   /** In package order. */
   runs: Map<Package, Installed>;
   lastScanDay: number | null;
-  freezes: { from: number; until: number }[];
   /** The open exposures, in advisory order. */
   exposures: Exposure[];
 }
@@ -85,6 +105,8 @@ export interface ExposureFilter {
   ecosystem?: Ecosystem;
   limit: number;
   after?: [string, string];
+  /** The day whose end is shown. */
+  day: number;
 }
 
 /** A write that passed its checks. Nothing has changed until `commit` runs, and `commit` cannot fail. */
@@ -95,9 +117,12 @@ export interface PreparedWrite {
   upgrades?: Upgrade[];
 }
 
-/** Everything known about the organization. Reads answer as of `day`, the highest accepted day. */
+/** Everything known about the organization. */
 export class Fleet {
+  /** The highest accepted day. */
   day = 0;
+  /** Days before this one cannot be read. */
+  #firstReadableDay = 0;
   #teams = new Set<string>();
   /** In id order. */
   #deployments = new Map<string, Deployment>();
@@ -106,6 +131,8 @@ export class Fleet {
   #advisories = new Map<string, Advisory>();
   #plans = new Map<number, { slots: number; upgrades: Upgrade[] }>();
   #summary: object | null = null;
+  /** By what a deployment runs: the names of the top-level packages that bring each package in. */
+  #viaOfRuns = new WeakMap<Standing['runs'], Map<Package, string[]>>();
 
   constructor(setup?: ResetBody) {
     for (const team of setup?.teams ?? []) this.#teams.add(team.team_id);
@@ -114,12 +141,8 @@ export class Fleet {
       this.#deployments.set(deployment_id, {
         id: deployment_id,
         teamId: team_id,
-        criticality,
-        windows,
-        runs: new Map(),
-        lastScanDay: null,
         freezes: [],
-        exposures: [],
+        standing: new Timeline<Standing>({ criticality, windows, runs: new Map(), lastScanDay: null, exposures: [] }),
       });
     }
   }
@@ -128,6 +151,20 @@ export class Fleet {
   accept(day: number): void {
     this.day = Math.max(this.day, day);
     this.#summary = null;
+  }
+
+  /** Days before the present one cannot be read any more. */
+  closePast(): void {
+    this.#firstReadableDay = this.day;
+  }
+
+  /** The day a read shows: `asOf`, or the present one. Refuses a day that cannot be read. */
+  readableDay(asOf: number | undefined): number {
+    if (asOf === undefined) return this.day;
+    if (asOf < this.#firstReadableDay || asOf > this.day) {
+      throw invalid(`as_of must be an integer from ${this.#firstReadableDay} to ${this.day}`);
+    }
+    return asOf;
   }
 
   hasTeam(id: string): boolean {
@@ -160,14 +197,20 @@ export class Fleet {
         const pkg = this.#package(body);
         const { releases } = pkg;
         const at = firstIndex(releases.length, (i) => compareVersions(ecosystem, releases[i].version, version) > 0);
-        const release = { version, day, yanked: false, position: at };
+        const requires = body.requires.map((item) => this.#require(ecosystem, item));
+        const release = { version, day, yanked: false, position: at, requires };
         releases.splice(at, 0, release);
         pkg.byVersion.set(canonical(ecosystem, version), release);
         for (let i = at + 1; i < releases.length; i++) releases[i].position = i;
         for (const advisory of pkg.advisories) {
           advisory.covers.splice(at, 0, inRanges(ecosystem, version, advisory.ranges));
         }
-        return { release: { ecosystem, package: pkg.name, version, day } };
+        for (const requirement of pkg.requiredBy) {
+          const { introduced, fixed } = requirement.range;
+          if (introduced !== null && compareVersions(ecosystem, version, introduced) < 0) requirement.from++;
+          if (fixed === null || compareVersions(ecosystem, version, fixed) < 0) requirement.until++;
+        }
+        return { release: { ecosystem, package: pkg.name, version, day, requires: body.requires } };
       },
     };
   }
@@ -208,11 +251,15 @@ export class Fleet {
         this.#advisories.set(advisory.id, advisory);
         pkg.advisories.push(advisory);
         for (const deployment of this.#deployments.values()) {
-          const installed = deployment.runs.get(pkg);
+          const standing = deployment.standing.latest;
+          const installed = standing.runs.get(pkg);
           if (!installed || !advisory.covers[installed.release.position]) continue;
-          const list = deployment.exposures;
-          const at = firstIndex(list.length, (i) => list[i].advisory.id > advisory.id);
-          list.splice(at, 0, openExposure(advisory, body.day));
+          const exposures = standing.exposures;
+          const at = firstIndex(exposures.length, (i) => exposures[i].advisory.id > advisory.id);
+          deployment.standing.set(body.day, {
+            ...standing,
+            exposures: exposures.toSpliced(at, 0, openExposure(advisory, body.day)),
+          });
         }
         return advisoryView(advisory);
       },
@@ -241,24 +288,16 @@ export class Fleet {
     return {
       status: 200,
       commit: () => {
-        const before = deployment.runs;
+        const before = deployment.standing.latest;
         const runs = new Map(found.sort(([a], [b]) => comparePackages(a, b)));
-        deployment.runs = runs;
-        deployment.lastScanDay = body.day;
-        const kept = (pkg: Package) => before.get(pkg)?.release === runs.get(pkg)?.release;
-        const moved = found.filter(([pkg]) => !kept(pkg));
-        if (moved.length > 0 || before.size !== runs.size) {
-          const open = new Map(deployment.exposures.map((exposure) => [exposure.advisory, exposure]));
-          // A package that kept its version kept its exposures: publish opens new ones as they come.
-          const exposures = deployment.exposures.filter(({ advisory }) => kept(advisory.package));
-          for (const [pkg, { release }] of moved) {
-            for (const advisory of pkg.advisories) {
-              if (advisory.covers[release.position]) exposures.push(open.get(advisory) ?? openExposure(advisory, body.day));
-            }
-          }
-          deployment.exposures = exposures.sort((a, b) => compareText(a.advisory.id, b.advisory.id));
-        }
-        return deploymentView(deployment);
+        const exposures = this.#exposuresAfter(before, runs, body.day);
+        deployment.standing.set(body.day, {
+          ...before,
+          runs: sameSoftware(before.runs, runs) ? before.runs : runs,
+          lastScanDay: body.day,
+          exposures,
+        });
+        return deploymentView(deployment, body.day);
       },
     };
   }
@@ -267,9 +306,13 @@ export class Fleet {
     return {
       status: 200,
       commit: () => {
-        if (body.criticality !== undefined) deployment.criticality = body.criticality;
-        if (body.windows !== undefined) deployment.windows = body.windows;
-        return deploymentView(deployment);
+        const { criticality, windows, ...rest } = deployment.standing.latest;
+        deployment.standing.set(body.day, {
+          criticality: body.criticality ?? criticality,
+          windows: body.windows ?? windows,
+          ...rest,
+        });
+        return deploymentView(deployment, body.day);
       },
     };
   }
@@ -303,66 +346,111 @@ export class Fleet {
 
   // Reads
 
-  listExposures({ teamId, deployment, ecosystem, limit, after }: ExposureFilter): object {
+  listExposures({ teamId, deployment, ecosystem, limit, after, day }: ExposureFilter): object {
     const exposures: object[] = [];
     for (const candidate of deployment ? [deployment] : this.#deployments.values()) {
       if (teamId !== null && candidate.teamId !== teamId) continue;
       if (after && candidate.id < after[0]) continue;
-      const list = candidate.exposures;
+      const standing = candidate.standing.at(day);
+      const list = standing.exposures;
       const start = after && candidate.id === after[0]
         ? firstIndex(list.length, (i) => list[i].advisory.id > after[1])
         : 0;
       for (let i = start; i < list.length; i++) {
         if (ecosystem !== undefined && list[i].advisory.package.ecosystem !== ecosystem) continue;
         if (exposures.length === limit) return { exposures, has_more: true };
-        exposures.push(this.#exposureView(candidate, list[i]));
+        exposures.push(this.#exposureView(candidate.id, standing, list[i], day));
       }
     }
     return { exposures, has_more: false };
   }
 
-  summary(): object {
-    if (this.#summary) return this.#summary;
-    const day = this.day;
+  summary(day: number): object {
+    if (day === this.day && this.#summary) return this.#summary;
     let open = 0;
     let overdue = 0;
     let exploited = 0;
     let risk = 0;
     for (const deployment of this.#deployments.values()) {
-      for (const { advisory, fixBy } of deployment.exposures) {
-        const isExploited = advisory.exploitedDay !== null;
+      const { criticality, exposures } = deployment.standing.at(day);
+      for (const { advisory, fixBy } of exposures) {
+        const isExploited = isExploitedOn(advisory, day);
         const isOverdue = day > fixBy;
         open++;
         if (isExploited) exploited++;
         if (isOverdue) overdue++;
-        risk += weightOf(deployment.criticality, advisory.severity, isExploited, isOverdue);
+        risk += weightOf(criticality, advisory.severity, isExploited, isOverdue);
       }
     }
-    this.#summary = { day, open_exposures: open, overdue, exploited_open: exploited, risk };
-    return this.#summary;
+    const summary = { day, open_exposures: open, overdue, exploited_open: exploited, risk };
+    if (day === this.day) this.#summary = summary;
+    return summary;
   }
 
-  #exposureView(deployment: Deployment, { advisory, openedDay, fixBy }: Exposure): object {
+  #exposureView(deploymentId: string, { runs }: Standing, exposure: Exposure, day: number): object {
+    const { advisory, openedDay, fixBy } = exposure;
     return {
-      deployment_id: deployment.id,
+      deployment_id: deploymentId,
       advisory_id: advisory.id,
       ecosystem: advisory.package.ecosystem,
       package: advisory.package.name,
-      version: deployment.runs.get(advisory.package)!.version,
+      version: runs.get(advisory.package)!.version,
+      via: this.#via(runs).get(advisory.package)!,
       opened_day: openedDay,
       fix_by: fixBy,
-      exploited: advisory.exploitedDay !== null,
-      overdue: this.day > fixBy,
+      exploited: isExploitedOn(advisory, day),
+      overdue: day > fixBy,
     };
   }
 
-  /** The package an accepted release or advisory names, added when it is the first. */
+  #via(runs: Standing['runs']): Map<Package, string[]> {
+    let via = this.#viaOfRuns.get(runs);
+    if (!via) {
+      const requires = new Map(Array.from(runs, ([pkg, { release }]) => [pkg, release.requires.map((r) => r.package)]));
+      via = new Map(Array.from(topLevelOf(requires), ([pkg, tops]) => [pkg, tops.map(({ name }) => name)]));
+      this.#viaOfRuns.set(runs, via);
+    }
+    return via;
+  }
+
+  /** What is open once a scan on `day` has found `runs`. */
+  #exposuresAfter(before: Standing, runs: Standing['runs'], day: number): Exposure[] {
+    const kept = (pkg: Package) => before.runs.get(pkg)?.release === runs.get(pkg)?.release;
+    const moved = Array.from(runs).filter(([pkg]) => !kept(pkg));
+    if (moved.length === 0 && before.runs.size === runs.size) return before.exposures;
+    const open = new Map(before.exposures.map((exposure) => [exposure.advisory, exposure]));
+    // A package that kept its version kept its exposures: publish opens new ones as they come.
+    const exposures = before.exposures.filter(({ advisory }) => kept(advisory.package));
+    for (const [pkg, { release }] of moved) {
+      for (const advisory of pkg.advisories) {
+        if (advisory.covers[release.position]) exposures.push(open.get(advisory) ?? openExposure(advisory, day));
+      }
+    }
+    return exposures.sort((a, b) => compareText(a.advisory.id, b.advisory.id));
+  }
+
+  /** The package an accepted write names, added when it is the first. */
   #package(id: PackageId): Package {
     const known = this.#packages.get(nameOf(id));
     if (known) return known;
-    const pkg = { ecosystem: id.ecosystem, name: id.package, releases: [], byVersion: new Map(), advisories: [] };
+    const pkg = { ecosystem: id.ecosystem, name: id.package, releases: [], byVersion: new Map(), advisories: [], requiredBy: [] };
     this.#packages.set(nameOf(id), pkg);
     return pkg;
+  }
+
+  #require(ecosystem: Ecosystem, { package: name, range }: RequirementBody): Requirement {
+    const pkg = this.#package({ ecosystem, package: name });
+    const { releases } = pkg;
+    const firstFrom = (bound: string) =>
+      firstIndex(releases.length, (i) => compareVersions(ecosystem, releases[i].version, bound) >= 0);
+    const requirement = {
+      package: pkg,
+      range,
+      from: range.introduced === null ? 0 : firstFrom(range.introduced),
+      until: range.fixed === null ? releases.length : firstFrom(range.fixed),
+    };
+    pkg.requiredBy.push(requirement);
+    return requirement;
   }
 
   /** The release of that version, however it is written. */
@@ -393,9 +481,18 @@ export class Fleet {
         ecosystem,
         name,
         sharesSlot: ecosystem !== 'plain',
-        releases,
+        releases: releases.map(({ version, day, yanked, requires }) => ({
+          version,
+          day,
+          yanked,
+          requires: requires.map(({ package: required, from, until }) => ({
+            pkg: packageIndex.get(required) ?? -1,
+            from,
+            until,
+          })),
+        })),
       })),
-      deployments: deployments.map(({ id, criticality, windows, runs, freezes }) => ({
+      deployments: deployments.map(({ id, freezes, standing: { latest: { criticality, windows, runs } } }) => ({
         id,
         criticality,
         windows,
@@ -413,7 +510,7 @@ export class Fleet {
         exploitedDay: advisory.exploitedDay,
       })),
       exposures: deployments.flatMap((deployment, index) =>
-        deployment.exposures.map(({ advisory, openedDay, fixBy }) => ({
+        deployment.standing.latest.exposures.map(({ advisory, openedDay, fixBy }) => ({
           deployment: index,
           advisory: advisoryIndex.get(advisory)!,
           openedDay,
@@ -425,15 +522,17 @@ export class Fleet {
   }
 }
 
-export function deploymentView(deployment: Deployment): object {
+/** The deployment as it stood at the end of `day`. */
+export function deploymentView(deployment: Deployment, day: number): object {
+  const { criticality, windows, runs, lastScanDay } = deployment.standing.at(day);
   return {
     deployment: {
       deployment_id: deployment.id,
       team_id: deployment.teamId,
-      criticality: deployment.criticality,
-      windows: deployment.windows,
-      packages: Array.from(deployment.runs, ([{ ecosystem, name }, { version }]) => ({ ecosystem, package: name, version })),
-      last_scan_day: deployment.lastScanDay,
+      criticality,
+      windows,
+      packages: Array.from(runs, ([{ ecosystem, name }, { version }]) => ({ ecosystem, package: name, version })),
+      last_scan_day: lastScanDay,
     },
   };
 }
@@ -457,6 +556,16 @@ function openExposure(advisory: Advisory, day: number): Exposure {
   return { advisory, openedDay: day, fixBy: day + fixDays(advisory.severity) };
 }
 
+function isExploitedOn({ exploitedDay }: Advisory, day: number): boolean {
+  return exploitedDay !== null && exploitedDay <= day;
+}
+
+/** The same packages at the same versions, written the same way. Both are in package order. */
+function sameSoftware(a: Standing['runs'], b: Standing['runs']): boolean {
+  if (a.size !== b.size) return false;
+  return Array.from(a).every(([pkg, { version }]) => b.get(pkg)?.version === version);
+}
+
 function notFound(kind: string, id: string): ApiError {
   return new ApiError(404, 'not_found', `no ${kind} ${id}`);
 }
@@ -472,20 +581,4 @@ function nameOf(id: PackageId): string {
 
 function comparePackages(a: Package, b: Package): number {
   return compareText(a.ecosystem, b.ecosystem) || compareText(a.name, b.name);
-}
-
-function compareText(a: string, b: string): number {
-  return a < b ? -1 : a > b ? 1 : 0;
-}
-
-/** The first index below `length` for which `holds` is true, or `length`; `holds` stays true once true. */
-function firstIndex(length: number, holds: (index: number) => boolean): number {
-  let low = 0;
-  let high = length;
-  while (low < high) {
-    const middle = (low + high) >> 1;
-    if (holds(middle)) high = middle;
-    else low = middle + 1;
-  }
-  return low;
 }

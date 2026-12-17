@@ -7,7 +7,7 @@ import { signatureOf } from './idempotency.ts';
 import type { Answer } from './idempotency.ts';
 import type { Service, WriteName } from './service.ts';
 import { advisoryView, deploymentView } from './state.ts';
-import { parseExposureQuery, parseJson } from './wire.ts';
+import { parseAsOf, parseExposureQuery, parseJson } from './wire.ts';
 
 interface Request {
   method: string;
@@ -67,21 +67,30 @@ const ROUTES: Route[] = [
     method: 'GET',
     path: /^\/deployments\/([^/]+)$/,
     allowed: ['ops', 'team'],
-    read: (service, { teamId }, id) => deploymentView(service.fleet.deployment(id, teamId)),
+    read: ({ fleet }, { teamId }, id, search) => {
+      const deployment = fleet.deployment(id, teamId);
+      return deploymentView(deployment, fleet.readableDay(parseAsOf(search)));
+    },
   },
   {
     method: 'GET',
     path: /^\/exposures$/,
     allowed: ['ops', 'team'],
     read: ({ fleet }, { teamId }, _, search) => {
-      const { deployment_id, ...filter } = parseExposureQuery(search);
+      const { deployment_id, as_of, ...filter } = parseExposureQuery(search);
+      const day = fleet.readableDay(as_of);
       const deployment = deployment_id === undefined ? undefined : fleet.deployment(deployment_id, teamId);
-      return fleet.listExposures({ teamId, deployment, ...filter });
+      return fleet.listExposures({ teamId, deployment, day, ...filter });
     },
   },
   { method: 'POST', path: /^\/freezes$/, allowed: ['team', 'ops'], write: 'freeze' },
   { method: 'POST', path: /^\/plans$/, allowed: ['ops'], write: 'plan' },
-  { method: 'GET', path: /^\/summary$/, allowed: ['ops'], read: ({ fleet }) => fleet.summary() },
+  {
+    method: 'GET',
+    path: /^\/summary$/,
+    allowed: ['ops'],
+    read: ({ fleet }, _, __, search) => fleet.summary(fleet.readableDay(parseAsOf(search))),
+  },
 ];
 
 const JSON_HEADERS = { 'Content-Type': 'application/json' };

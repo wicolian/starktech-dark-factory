@@ -84,9 +84,24 @@ test('token names exactly one of role and team_id', () => {
 });
 
 test('release', () => {
-  const good = { ecosystem: 'plain', package: 'libz', version: '1.2.0', day: 0 };
-  checkShape(wire.parseRelease, good, ['ecosystem']);
-  checkShape(wire.parseRelease, { ...good, package: '0' + 'a'.repeat(63) }, ['ecosystem']);
+  const requirement = (name: string, fixed: string | null = '2.0.0') => ({ package: name, range: { introduced: '1.0.0', fixed } });
+  const good = { ecosystem: 'plain', package: 'libz', version: '1.2.0', day: 0, requires: [requirement('app')] };
+  checkShape(wire.parseRelease, good, ['ecosystem', 'requires']);
+  checkShape(wire.parseRelease, { ...good, package: '0' + 'a'.repeat(63) }, ['ecosystem', 'requires']);
+  const { requires: _, ...bare } = good;
+  assert.deepEqual(wire.parseRelease(bare), { ...bare, requires: [] });
+  const ten = Array.from({ length: 10 }, (_, i) => requirement(`p${i}`));
+  assert.deepEqual(wire.parseRelease({ ...good, requires: ten }).requires, ten);
+  const [app] = good.requires;
+  refusesValues(wire.parseRelease, good, 'requires', [
+    null, {}, 'app', app, [null], [[]], ['app'], [...ten, app], [app, requirement('app', null)], [requirement('libz')],
+    [{ package: 'app' }], [{ range: app.range }], [{ ...app, ecosystem: 'plain' }], [{ ...app, range: null }],
+    [{ ...app, range: [app.range] }], [{ ...app, range: { introduced: null } }],
+    [requirement('app', '1.0.0')], [requirement('app', '0.9.0')], [requirement('app', '1.0')],
+    ...BAD_NAMES.map((name) => [requirement(name as string)]),
+  ]);
+  const wren = { ...good, ecosystem: 'wren', requires: [{ package: 'app', range: { introduced: '1.0.0-rc.1', fixed: '1.0.0' } }] };
+  assert.deepEqual(wire.parseRelease(wren), wren);
   refusesValues(wire.parseRelease, good, 'package', BAD_NAMES);
   refusesValues(wire.parseRelease, good, 'version', BAD_VERSIONS);
   refusesValues(wire.parseRelease, good, 'day', NOT_DAYS);
@@ -147,11 +162,18 @@ test('plan', () => {
   refusesValues(wire.parsePlan, { day: 7, slots: 1 }, 'day', NOT_DAYS);
 });
 
+test('yank', () => {
+  const good = { ecosystem: 'plain', package: 'libz', version: '1.2.0', day: 0 };
+  checkShape(wire.parseYank, good, ['ecosystem']);
+  refused(() => wire.parseYank({ ...good, requires: [] }), 'requires');
+});
+
 test('exposure query', () => {
   const parse = (q: string) => wire.parseExposureQuery(new URLSearchParams(q));
   assert.deepEqual(parse(''), { limit: 100 });
   assert.deepEqual(parse('limit=500&after=d1/A1&deployment_id=d1'), { limit: 500, after: ['d1', 'A1'], deployment_id: 'd1' });
   assert.deepEqual(parse('limit=1&after=d%2F1'), { limit: 1, after: ['d', '1'] });
-  for (const q of ['limit=0', 'limit=501', 'limit=', 'limit=1.5', 'limit=-1', 'limit=%2B5', 'limit=1e2', 'limit=0x5', 'limit=abc',
+  assert.deepEqual(parse('as_of=0'), { limit: 100, as_of: 0 });
+  for (const q of ['as_of=', 'as_of=-1', 'as_of=1.0', 'as_of=x', 'limit=0', 'limit=501', 'limit=', 'limit=1.5', 'limit=-1', 'limit=%2B5', 'limit=1e2', 'limit=0x5', 'limit=abc',
     'after=', 'after=d1', 'after=d1/', 'after=/A1', 'after=/', 'after=a/b/c', 'after=a%20b/c']) refused(() => parse(q), q);
 });

@@ -25,10 +25,11 @@ type Entry =
   | ['reset', ResetBody]
   | ['accepted', Attempt, WriteName, string, unknown, Upgrade[]?]
   | ['refused', Attempt, number, string]
-  | ['upgraded'];
+  | ['upgraded', 2?];
 
-/** Everything before this line was accepted and answered by a stage 1 service. */
-const UPGRADED = JSON.stringify(['upgraded'] satisfies Entry);
+/** Everything before such a line was accepted and answered by a service of that stage or an earlier one. */
+const AFTER_STAGE_1 = JSON.stringify(['upgraded'] satisfies Entry);
+const AFTER_STAGE_2 = JSON.stringify(['upgraded', 2] satisfies Entry);
 
 interface Write {
   /** What the id in the path names, or 404; absent when the path has no id. */
@@ -178,8 +179,11 @@ export class Service {
 
   /** Builds the whole state aside first, so a refused document changes nothing. */
   import(document: unknown): void {
-    const { lines, stage1 } = readDocument(document);
-    this.#replace(stage1 ? [...lines, UPGRADED] : lines);
+    const { lines, stage } = readDocument(document);
+    const history = [...lines];
+    if (stage < 2) history.push(AFTER_STAGE_1);
+    if (stage < 3) history.push(AFTER_STAGE_2);
+    this.#replace(history);
   }
 
   #replace(history: string[]): void {
@@ -212,21 +216,23 @@ function prepare(
   return WRITES[name].prepare(state, find(state, name, id) as never, body as never, context);
 }
 
-function commit(state: Contents, attempt: Attempt, day: number, change: PreparedWrite, form?: typeof stage1Form): Answer {
+function commit(state: Contents, attempt: Attempt, day: number, change: PreparedWrite, form?: Form): Answer {
   const answer = { status: change.status, body: JSON.stringify(change.commit(), form) };
   state.fleet.accept(day);
   state.answers.store(attempt.caller, attempt.key, attempt.signature, answer);
   return answer;
 }
 
-/** For JSON.stringify: an answer as stage 1 gave it, before packages had an ecosystem. */
-function stage1Form(field: string, value: unknown): unknown {
-  return field === 'ecosystem' ? undefined : value;
-}
+/** For JSON.stringify: leaves out the fields that the service which gave the answer did not have. */
+type Form = (field: string, value: unknown) => unknown;
+
+const stage2Form: Form = (field, value) => (field === 'requires' ? undefined : value);
+const stage1Form: Form = (field, value) => (field === 'ecosystem' ? undefined : stage2Form(field, value));
 
 function replay(history: string[]): Contents {
   let state = new Contents();
-  const upgradedAt = history.lastIndexOf(UPGRADED);
+  const stage1End = history.lastIndexOf(AFTER_STAGE_1);
+  const stage2End = history.lastIndexOf(AFTER_STAGE_2);
   for (const [index, line] of history.entries()) {
     const entry = JSON.parse(line) as Entry;
     if (entry[0] === 'reset') {
@@ -236,11 +242,13 @@ function replay(history: string[]): Contents {
       const body = WRITES[name].parse(raw);
       const decided = upgrades?.map(({ deployment_id, ecosystem = 'plain', package: name, version }) =>
         ({ deployment_id, ecosystem, package: name, version }));
-      const form = index < upgradedAt ? stage1Form : undefined;
+      const form = index < stage1End ? stage1Form : index < stage2End ? stage2Form : undefined;
       commit(state, attempt, body.day, prepare(state, attempt, name, id, body, decided), form);
     } else if (entry[0] === 'refused') {
       const [, { caller, key, signature }, status, body] = entry;
       state.answers.store(caller, key, signature, { status, body });
+    } else if (entry[0] === 'upgraded' && entry[1] === 2) {
+      state.fleet.closePast();
     }
     state.ledger.append(line);
   }

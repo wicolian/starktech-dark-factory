@@ -1,9 +1,9 @@
 import { createHash } from 'node:crypto';
 import { ApiError } from './errors.ts';
 
-const FORMAT = 'exposure-state-2';
-/** What the stage 1 service wrote: the same document around the lines of its own history. */
-const STAGE_1_FORMAT = 'exposure-state-1';
+/** What the service of each stage writes: the same document around the lines of its own history. */
+const FORMATS = { 'exposure-state-1': 1, 'exposure-state-2': 2, 'exposure-state-3': 3 } as const;
+const FORMAT = 'exposure-state-3';
 const CHUNK_BYTES = 1 << 20;
 
 /**
@@ -41,11 +41,11 @@ export class Ledger {
   }
 }
 
-/** The lines of an exported document and whether stage 1 wrote it; 422 for a document that is not a whole export. */
-export function readDocument(value: unknown): { lines: string[]; stage1: boolean } {
+/** The lines of an exported document and the stage that wrote it; 422 for a document that is not a whole export. */
+export function readDocument(value: unknown): { lines: string[]; stage: 1 | 2 | 3 } {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) throw foreign();
   const { format, records, digest, ...rest } = value as Record<string, unknown>;
-  if (format !== FORMAT && format !== STAGE_1_FORMAT) throw foreign();
+  if (typeof format !== 'string' || !Object.hasOwn(FORMATS, format)) throw foreign();
   if (!Array.isArray(records) || Object.keys(rest).length > 0) throw foreign();
   const hash = newDigest(format);
   for (const line of records) {
@@ -53,7 +53,7 @@ export function readDocument(value: unknown): { lines: string[]; stage1: boolean
     hash.update(line).update('\n');
   }
   if (hash.digest('hex') !== digest) throw foreign();
-  return { lines: records, stage1: format === STAGE_1_FORMAT };
+  return { lines: records, stage: FORMATS[format as keyof typeof FORMATS] };
 }
 
 export function foreign(): ApiError {

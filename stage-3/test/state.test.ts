@@ -22,9 +22,9 @@ function accept(fleet: Fleet, day: number, write: PreparedWrite): any {
   return answer;
 }
 
-const exposures = (fleet: Fleet): any[] => (fleet.listExposures({ teamId: null, limit: 500 }) as any).exposures;
+const exposures = (fleet: Fleet): any[] => (fleet.listExposures({ teamId: null, limit: 500, day: fleet.day }) as any).exposures;
 const release = (fleet: Fleet, name: string, version: string, day: number) =>
-  accept(fleet, day, fleet.release({ ecosystem: 'plain', package: name, version, day }));
+  accept(fleet, day, fleet.release({ ecosystem: 'plain', package: name, version, day, requires: [] }));
 const scan = (fleet: Fleet, id: string, runs: Record<string, string>, day: number) =>
   accept(fleet, day, fleet.scan(fleet.deployment(id), {
     day, packages: Object.entries(runs).map(([name, version]) => ({ ecosystem: 'plain', package: name, version })),

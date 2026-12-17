@@ -21,7 +21,9 @@ export type TokenBody =
 /** A package is its ecosystem and its name together. */
 export interface PackageId { ecosystem: Ecosystem; package: string }
 export interface PackageVersion extends PackageId { version: string }
-export interface ReleaseBody extends PackageVersion { day: number }
+/** `package` is in the ecosystem of the release that requires it. */
+export interface RequirementBody { package: string; range: Range }
+export interface ReleaseBody extends PackageVersion { day: number; requires: RequirementBody[] }
 export interface YankBody extends PackageVersion { day: number }
 export interface AdvisoryBody extends PackageId {
   advisory_id: string; ranges: Range[];
@@ -33,7 +35,7 @@ export interface ChangeBody { day: number; criticality?: number; windows?: numbe
 export interface FreezeBody { deployment_id: string; from: number; until: number; day: number }
 export interface PlanBody { day: number; slots: number }
 export interface ExposureQuery {
-  deployment_id?: string; ecosystem?: Ecosystem; limit: number; after?: [string, string];
+  deployment_id?: string; ecosystem?: Ecosystem; limit: number; after?: [string, string]; as_of?: number;
 }
 
 const ID = /^[A-Za-z0-9_.:-]{1,64}$/;
@@ -189,11 +191,21 @@ export function parseToken(x: unknown): TokenBody {
 }
 
 export function parseRelease(x: unknown): ReleaseBody {
+  const f = object(x, 'body', ['package', 'version', 'day'], ['ecosystem', 'requires']);
+  const released = packageVersion(f, '');
+  const requires = list(Object.hasOwn(f, 'requires') ? f.requires : [], 'requires', (value, at) => {
+    const r = object(value, at, ['package', 'range']);
+    return { package: packageName(r.package, `${at}.package`), range: range(r.range, `${at}.range`, released.ecosystem) };
+  });
+  if (requires.length > 10) throw invalid('requires must hold at most 10 requirements');
+  unique([released.package, ...requires.map((r) => r.package)], 'the released package and those it requires');
+  return { ...released, day: day(f.day), requires };
+}
+
+export function parseYank(x: unknown): YankBody {
   const f = object(x, 'body', ['package', 'version', 'day'], ['ecosystem']);
   return { ...packageVersion(f, ''), day: day(f.day) };
 }
-
-export const parseYank: (x: unknown) => YankBody = parseRelease;
 
 export function parseAdvisory(x: unknown): AdvisoryBody {
   const f = object(x, 'body', ['advisory_id', 'package', 'ranges', 'severity', 'likelihood', 'day'], ['ecosystem']);
@@ -259,9 +271,19 @@ export function parseExposureQuery(q: URLSearchParams): ExposureQuery {
     }
     query.after = [ids[0], ids[1]];
   }
+  const asOf = parseAsOf(q);
+  if (asOf !== undefined) query.as_of = asOf;
   const eco = q.get('ecosystem');
   if (eco !== null) query.ecosystem = ecosystem(eco, 'ecosystem');
   const deployment = q.get('deployment_id');
   if (deployment !== null) query.deployment_id = deployment;
   return query;
+}
+
+/** Which days can be read is for the state module. */
+export function parseAsOf(q: URLSearchParams): number | undefined {
+  const asOf = q.get('as_of');
+  if (asOf === null) return undefined;
+  if (!/^[0-9]+$/.test(asOf)) throw invalid('as_of must be an integer, 0 or more');
+  return Number(asOf);
 }

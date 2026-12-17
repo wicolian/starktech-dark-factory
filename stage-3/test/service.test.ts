@@ -93,7 +93,7 @@ test('an exposure opens by publication and by scan, keeps its fix-by day, closes
   const { client } = await seeded();
   const open = async () => (await client.get('/exposures')).body.exposures;
   assert.deepEqual(await open(), [{
-    deployment_id: 'd1', advisory_id: 'A1', ecosystem: 'plain', package: 'libz', version: '1.0.0',
+    deployment_id: 'd1', advisory_id: 'A1', ecosystem: 'plain', package: 'libz', version: '1.0.0', via: ['libz'],
     opened_day: 3, fix_by: 33, exploited: false, overdue: false,
   }]);
   const scan = (day: number, version: string) =>
