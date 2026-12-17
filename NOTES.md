@@ -108,8 +108,24 @@ its plans reaches 55 to 74, against 45 to 67 for ours.
 | Rank busy packages lower by a direct discount, as in the builder's note, on top of the above | 44.9 to 55.2 | 40.8 | no: counted twice |
 | Stop counting at day 90 | 57.6 | 45.4 | no: the requirements do not give a quarter's length |
 
-Assumption measured on the tuning seeds: a named fix follows its advisory within 1 to 3 days.
-If it does not hold elsewhere, the plan only waits a little too long for those packages.
+763a12b had delays measured on the tuning seeds as constants; judge and lead turned it down. The
+planner now estimates exploit delay, fix timing, advisory pace and severity from the service's own
+record (`planner/record.ts`), starting from round values. Nothing was lost by it, and it holds
+where the delays differ. Mean score, worst seed in brackets, 12 quarters each:
+
+| Planner | Tuning quarters | Exploits 2.5 times later | Named fixes 8 days later |
+|---|---|---|---|
+| a13ec5f, safe version | 52.8 (37.4) | 54.2 (45.9) | 39.7 (20.2) |
+| 763a12b, measured constants | 57.2 (44.7) | 58.2 (48.5) | 41.8 (25.3) |
+| Estimates from the record | 57.2 (44.8) | 58.4 (49.1) | 43.9 (28.0) |
+
+Designer's counterexamples, played offline:
+- 1, the next window is already taken: loss 660, the optimum. Covered by placing upgrades on coming days.
+- 2, fix-by passes before the next window: loss 7490, the optimum (starting policy 13060).
+- 3, a harmless upgrade to escape a harmful one under rule 4: not covered, 33600 against 1260. Dropped:
+  only 14 of 31,268 planned upgrades on the tuning seeds did not lower the day's weight, and the cure
+  would change software on deployments for no benefit of their own.
+
 Plan time at section 2 maxima (9,000 installed packages): 21 ms median, 38 ms worst on a busy laptop.
 - 20:21 lead: planner estimates of exploit delay, fix delay and late fixes are weak starting values that the service's own record replaces, not constants measured on sample quarters. Reason: a planner fitted to how the sample world is generated is wrong when the real numbers differ. Applies to the planner commit after 763a12b (R27).
 - 20:24 judge: diff review of every planner commit checks, by the lead's decision, that no constant is there that only the simulator explains. Exploit delay and fix timing start from round values with a stated reason and give way to what the service has seen; exploits that have not happened yet count as open cases. 763a12b does not meet this and is not the candidate.

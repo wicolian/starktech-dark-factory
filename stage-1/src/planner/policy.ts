@@ -1,4 +1,5 @@
-import { arrivalWeight, costForecast, daysFrom, pendingFix } from './forecast.ts';
+import { costForecast, daysFrom, pendingFix } from './forecast.ts';
+import { feedRecord } from './record.ts';
 import { costOfWaiting, expectedSlots, SCHEDULE_DAYS, slotPrices, type Job } from './schedule.ts';
 import type { PlannedUpgrade, PlannerInput } from './types.ts';
 import { fixDays } from './weight.ts';
@@ -45,9 +46,9 @@ function listCandidates(input: PlannerInput): Candidate[] {
   input.advisories.forEach((advisory, index) => {
     if (advisory.pkg >= 0) advisoriesOf[advisory.pkg].push(index);
   });
-  const unfixed = input.advisories.map((_, index) => pendingFix(input, index));
-  const cost = costForecast(input);
-  const arrivals = arrivalWeight(input);
+  const record = feedRecord(input);
+  const unfixed = input.advisories.map((_, index) => pendingFix(input, index, record));
+  const cost = costForecast(input, record);
   const total = input.advisories.length;
   const fixByOf = new Map<number, number>();
   for (const x of input.exposures) fixByOf.set(x.deployment * total + x.advisory, x.fixBy);
@@ -68,7 +69,7 @@ function listCandidates(input: PlannerInput): Candidate[] {
       if (release === null) continue;
       const benefit = new Float64Array(SCHEDULE_DAYS);
       for (const t of days) {
-        benefit[t] = deployment.criticality * benefitOn(t, threats, run.release, release, arrivals[run.pkg]);
+        benefit[t] = deployment.criticality * benefitOn(t, threats, run.release, release, record.arrivals[run.pkg]);
       }
       candidates.push({ upgrade: { deployment: d, pkg: run.pkg, release }, days, benefit });
     }

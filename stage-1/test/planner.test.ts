@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { baselinePlan } from '../src/planner/baseline.ts';
 import { policyPlan } from '../src/planner/policy.ts';
+import { feedRecord, fixWait } from '../src/planner/record.ts';
 import type { PlannerInput } from '../src/planner/types.ts';
 
 function advisory(id: string, covers: boolean[], severity: number): PlannerInput['advisories'][number] {
@@ -152,4 +153,44 @@ test('both policies keep rules 3 and 4 on random fleets', () => {
       assert.deepEqual(choose(input), upgrades);
     }
   }
+});
+
+test('the wait for a named fix runs from publication to the first release outside the range', () => {
+  const input = fleet();
+  input.day = 20;
+  input.packages[0].releases = ['1.0.0', '1.1.0', '1.2.0'].map((version, i) => ({ version, day: [0, 4, 9][i] }));
+  const fixedIn = (fixed: string | null, publishedDay: number) => {
+    input.advisories = [{ ...advisory('A1', [true, false, false], 50), ranges: [{ introduced: null, fixed }], publishedDay }];
+    return fixWait(input, 0);
+  };
+  assert.equal(fixedIn('1.1.0', 4), null);
+  assert.deepEqual(fixedIn('1.1.0', 1), { days: 3, open: false });
+  assert.deepEqual(fixedIn('1.1.5', 1), { days: 8, open: false });
+  assert.deepEqual(fixedIn('1.3.0', 1), { days: 19, open: true });
+  assert.equal(fixedIn(null, 1), null);
+});
+
+test('estimates start from round values and follow what the feed shows', () => {
+  const start = fleet();
+  start.advisories = [];
+  const before = feedRecord(start);
+  assert.equal(before.exploitDelay, 14);
+  assert.equal(before.fixChance(1), 1 / 7);
+
+  const input = fleet();
+  input.day = 60;
+  input.packages[0].releases = Array.from({ length: 41 }, (_, i) => ({ version: `1.${i}.0`, day: i }));
+  input.advisories = Array.from({ length: 38 }, (_, i) => ({
+    ...advisory(`A${i}`, input.packages[0].releases.map((_, r) => r < i + 2), 50),
+    ranges: [{ introduced: null, fixed: `1.${i + 2}.0` }],
+    likelihood: 1000,
+    publishedDay: i,
+    exploitedDay: i + 3,
+  }));
+  const after = feedRecord(input);
+  assert.ok(after.exploitDelay > 3 && after.exploitDelay < 4);
+  assert.ok(after.fixChance(1) < 0.1 && after.fixChance(2) > 0.9);
+
+  for (const a of input.advisories.slice(19)) a.exploitedDay = null;
+  assert.ok(feedRecord(input).exploitDelay > 10, 'exploits still to come count as waiting');
 });
