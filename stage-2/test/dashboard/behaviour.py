@@ -168,14 +168,16 @@ def keeps_the_filter(browser):
 
 def refuses(browser):
     screen = Screen(browser)
-    for token in ('', 'team', 'feed', 'scanner', 'ops ops', 'unknown', 'naïve €', 'OPS'):
+    for token in ('', 'team', 'feed', 'scanner', 'ops ops', 'unknown', 'naïve €', 'OPS', 'ops\0',
+                  'ops' * 5_300, 'ops' * 5_500, 'ops' * 200_000):
         screen.page.reload()
         screen.open()
-        check(f'open before {token!r}', screen.fleet_parts() > 0, True)
+        name = repr(token) if len(token) < 20 else f'a token of {len(token)} characters'
+        check(f'open before {name}', screen.fleet_parts() > 0, True)
         screen.open(token)
-        check(f'{token!r} is refused', (screen.named('dashboard-error').is_visible(),
+        check(f'{name} is refused', (screen.named('dashboard-error').is_visible(),
               screen.named('dashboard-error').inner_text() != '', screen.fleet_parts()), (True, True, 0))
-        check(f'{token!r} leaves no exposure in the document', 'billing-api' in screen.page.content(), False)
+        check(f'{name} leaves no exposure in the document', 'billing-api' in screen.page.content(), False)
     screen.open()
     check('the right token after a refusal', (screen.named('dashboard-error').is_visible(), screen.summary()),
           (False, wanted_summary()))
@@ -308,10 +310,40 @@ def is_readable(browser):
         check(f'contrast of an error, {theme}', screen.page.evaluate(CONTRAST), [])
 
 
+# Rows whose state label runs into the due day. On a phone the two share a line.
+OVERLAPS = """() => [...document.querySelectorAll('tbody tr')].filter((row) => {
+  const a = row.querySelector('.state').getBoundingClientRect();
+  const b = row.querySelector('.due').getBoundingClientRect();
+  return Math.min(a.right, b.right) > Math.max(a.left, b.left) && Math.min(a.bottom, b.bottom) > Math.max(a.top, b.top);
+}).map((row) => row.innerText)"""
+
+
+def fits_the_width(browser):
+    """The longest ids, names and versions, and the latest days: one exposure just found, one very late."""
+    long_id = 'Az09_.:-' * 8
+    last_day = 999_999_999
+    runs = {'ecosystem': 'crane', 'package': 'p' * 64, 'version': '1' + 'a' * 63}
+    reset(deployments=[{'deployment_id': name, 'team_id': 't1', 'criticality': 5, 'windows': [0]}
+                       for name in ('-', long_id)])
+    call('POST', '/releases', 'feed', {**runs, 'day': 0})
+    call('POST', '/advisories', 'feed', {
+        'advisory_id': long_id, 'ecosystem': 'crane', 'package': runs['package'],
+        'ranges': [{'introduced': None, 'fixed': None}], 'severity': 100, 'likelihood': 100, 'day': 0})
+    for name, day in (('-', 0), (long_id, last_day)):
+        call('POST', f'/deployments/{name}/scans', 'scanner', {'day': day, 'packages': [runs]})
+    screen = Screen(browser)
+    for width in (320, 375, 720, 721, 1280):
+        screen.page.set_viewport_size({'width': width, 'height': 700})
+        screen.open()
+        check(f'no sideways scroll at {width} px with the longest texts',
+              (len(screen.rows()), screen.page.evaluate('document.documentElement.scrollWidth')), (2, width))
+        check(f'the state and the due day stay apart at {width} px', screen.page.evaluate(OVERLAPS), [])
+
+
 with sync_playwright() as playwright:
     chromium = playwright.chromium.launch()
     for group in (shows_the_service, keeps_the_filter, refuses, follows_changes, survives_a_bad_service,
-                  works_by_keyboard, is_readable):
+                  works_by_keyboard, is_readable, fits_the_width):
         print(f'\n{group.__name__.replace("_", " ")}')
         group(chromium)
     chromium.close()

@@ -177,13 +177,13 @@ th:last-child, td:last-child { padding-right: 0; }
   table { border-top: 1px solid var(--line); }
   tr {
     display: grid;
-    grid-template-columns: 1fr auto;
+    grid-template-columns: auto minmax(0, 1fr);
     gap: 4px 12px;
     padding: 12px 0;
     border-bottom: 1px solid var(--line);
   }
   td { grid-column: 1 / -1; padding: 0; border: 0; }
   td:first-child { grid-area: 1 / 1; }
-  td.due { grid-area: 1 / 2; }
+  td.due { grid-area: 1 / 2; white-space: normal; }
   td[data-label]::before { content: attr(data-label) " "; color: var(--quiet); }
 }

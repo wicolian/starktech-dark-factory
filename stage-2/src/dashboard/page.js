@@ -1,5 +1,8 @@
 const ROWS = 50;
 const TIME_LIMIT_MS = 10_000;
+/** The service takes 16 KB of headers, so a longer token is never the ops token. */
+const TOKEN_BYTES = 16_384;
+const UNKNOWN_TOKEN = 'The service does not know this token. Enter the current ops token.';
 
 const [form, token, error, failure, welcome, progress, fleet, day, refresh, summary, ecosystem, extent, list] = [
   'open-form', 'token', 'error', 'failure', 'welcome', 'progress', 'fleet', 'day', 'refresh', 'summary', 'ecosystem',
@@ -58,11 +61,10 @@ async function readFleet(withToken) {
 }
 
 async function get(path, withToken, signal) {
-  const headers = { Authorization: `Bearer ${asHeader(withToken)}` };
+  const headers = authorization(withToken);
   const answer = await fetch(path, { headers, signal, cache: 'no-store' });
-  if (answer.status === 401) {
-    throw new TokenRefused('The service does not know this token. Enter the current ops token.');
-  }
+  // 431: the token made the headers too long.
+  if (answer.status === 401 || answer.status === 431) throw new TokenRefused(UNKNOWN_TOKEN);
   if (answer.status === 403) {
     throw new TokenRefused('This token belongs to another caller. Only the ops token opens the fleet.');
   }
@@ -70,9 +72,11 @@ async function get(path, withToken, signal) {
   return answer.json();
 }
 
-/** A header carries bytes, so the token travels as UTF-8. */
-function asHeader(text) {
-  return Array.from(new TextEncoder().encode(text), (byte) => String.fromCharCode(byte)).join('');
+/** A header carries bytes, so the token travels as UTF-8. A token that no header can carry is refused here. */
+function authorization(withToken) {
+  const bytes = new TextEncoder().encode(withToken);
+  if (bytes.length > TOKEN_BYTES || bytes.includes(0)) throw new TokenRefused(UNKNOWN_TOKEN);
+  return { Authorization: `Bearer ${Array.from(bytes, (byte) => String.fromCharCode(byte)).join('')}` };
 }
 
 /** Shows one ecosystem, or every one for ''. The address keeps the choice. */
