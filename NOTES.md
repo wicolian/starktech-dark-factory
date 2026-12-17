@@ -2,6 +2,24 @@
 
 Written by the band during the run. The lead owns the ledger; any seat may add a decision.
 
+## Requirement ledger: stage 2
+
+R1 to R27 stay in force with "package" read as "package in its ecosystem". Section names are those of the stage 2 requirements.
+
+| # | Requirement (short) | Section | Owner module |
+|---|---|---|---|
+| R28 | Package = ecosystem and name; optional `ecosystem` on release, advisory, scan entry, default `plain`, other values 422; every record names it | Ecosystems | wire, state |
+| R29 | A deployment's `packages` ordered by ecosystem, then name; GET /exposures takes `ecosystem`, other values 422 | Ecosystems | state, http |
+| R30 | Four version grammars and orders, at most 64 characters, range bounds in the advisory's ecosystem | Versions | versions |
+| R31 | Same version, different text: rules use the order; records keep the text as written by the request that gave it | Versions | versions, state |
+| R32 | Slots: upgrades of one non-plain package to one version share a slot, plain takes one each; rules 3 and 4 count slots | Plans | planner |
+| R33 | POST /yanks: names the release as released, 409 unknown_release, 409 already_yanked, idempotent; scans may still report it; no plan moves to it | Yanked releases | state, planner |
+| R34 | POST /freezes by a team (own) or ops: from >= day, until >= from, 404, idempotent; no upgrade on a frozen day | Freezes | state, planner |
+| R35 | Import of a stage 1 export: all packages plain, the quarter goes on, answers given before the export repeat exactly as they were | Upgrades | transfer, service |
+| R36 | GET /dashboard: no token, served by the service, nothing from another host, the listed `data-testid` elements | Dashboard | dashboard |
+| R37 | Dashboard behaviour: nothing of the fleet before open or with a token that is not the ops token; refresh keeps token and filter; first 50 exposures in order | Dashboard | dashboard |
+| R38 | Planned quarters lose less than the stage 2 starting policy on every quarter | A starting policy | planner |
+
 ## Requirement ledger: stage 1
 
 | # | Requirement (short) | Section | Owner module |
@@ -37,6 +55,17 @@ Written by the band during the run. The lead owns the ledger; any seat may add a
 ## Decisions
 
 Each line: time, seat, decision, reason, commit.
+
+Stage 2:
+
+- 20:35 lead: an unknown or foreign `deployment_id` in POST /freezes is a state check like `team_id` in POST /tokens: after 422, the repeated key and stale_time. `from` before `day` and `until` before `from` are 422 (value out of range).
+- 20:35 lead: a scan that only rewrites the text of the same version keeps the exposure and updates its `version` text (R31).
+- 20:35 lead: an empty `ecosystem` query value is 422, only the four names are allowed.
+- 20:35 lead: releasing a version that was yanked is still 409 already_released: it is released, only not a target.
+- 20:35 lead: answers repeated after a stage 1 import keep their stage 1 form, without `ecosystem`. They must survive a restart and a second export of the stage 2 service.
+- 20:35 lead: `packages` holds no freeze or yank field; the requirements name none.
+
+Stage 1:
 
 - 19:55 lead: TypeScript on Node 24, run directly by Node's type stripping, no runtime dependencies. One event loop makes every request atomic, starts fast, meets the latency bound, needs no build step.
 - 19:55 lead: state in memory, one append-only journal written before each response, snapshot on reset and import. A write that reached the kernel survives a killed process (R8).
