@@ -99,19 +99,28 @@ function writeAll(fd: number, bytes: Buffer, position: number): void {
 }
 
 function frame(payload: string): Buffer {
+  return Buffer.concat(frameParts(payload));
+}
+
+/** The frame in pieces: a snapshot can be so large that one more copy of it counts. */
+function frameParts(payload: string): Buffer[] {
   const body = Buffer.from(payload);
-  return Buffer.concat([Buffer.from(`${body.length} ${crc32(body)} `), body, Buffer.from('\n')]);
+  return [Buffer.from(`${body.length} ${crc32(body)} `), body, Buffer.from('\n')];
 }
 
 function writeGeneration(dir: string, generation: number, snapshot: string | null): { fd: number; size: number } {
   const path = join(dir, fileName(generation));
   const temporary = `${path}.tmp`;
   const header = Buffer.from(`${HEADER}${snapshot === null ? 0 : 1}\n`);
-  const bytes = snapshot === null ? header : Buffer.concat([header, frame(snapshot)]);
+  const parts = snapshot === null ? [header] : [header, ...frameParts(snapshot)];
   rmSync(temporary, { force: true });
   const fd = openSync(temporary, 'w');
+  let size = 0;
   try {
-    writeAll(fd, bytes, 0);
+    for (const part of parts) {
+      writeAll(fd, part, size);
+      size += part.length;
+    }
     fsyncSync(fd);
     renameSync(temporary, path);
   } catch (error) {
@@ -119,7 +128,7 @@ function writeGeneration(dir: string, generation: number, snapshot: string | nul
     rmSync(temporary, { force: true });
     throw error;
   }
-  return { fd, size: bytes.length };
+  return { fd, size };
 }
 
 function read(path: string): { snapshot: string | null; records: string[]; end: number; length: number } {

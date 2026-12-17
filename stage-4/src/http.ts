@@ -108,7 +108,7 @@ export function createHttpServer(service: Service): Server {
     const chunks: Buffer[] = [];
     incoming.on('data', (chunk: Buffer) => chunks.push(chunk));
     incoming.on('end', () => inTurn(() => {
-      const { status, body, headers = JSON_HEADERS } = respond(service, incoming, Buffer.concat(chunks));
+      const { status, body, headers = JSON_HEADERS } = respond(service, incoming, Buffer.concat(chunks.splice(0)));
       if (body === null) {
         outgoing.writeHead(status).end();
         return;
