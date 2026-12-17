@@ -124,7 +124,7 @@ Most useful first. Each item keeps every plan as it is.
    - `SCHEDULE_DAYS` (21), `HORIZON` (40), `LATER_SLOT_SHARE`, `ROUNDS` and `FIRST_STEP` do not say why they
      have their value, or that it is a guess.
    - `SCHEDULE_DAYS` must stay at 31 or less, because chosen days are bits of a 32-bit number, and at `HORIZON`
-     or less. Nothing says so, and at 35 all tests pass.
+     or less. Nothing says so, and at 35 the planner tests pass.
    - The comment on `DISCOUNT` gives the 5% a day as a fact about fleets. The evidence below calls it a round
      guess. The comment should say the same.
 4. **One meaning for "share".** `Share` is a set of deployments open on the same days, but upgrades also
