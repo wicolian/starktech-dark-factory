@@ -21,7 +21,8 @@ export interface Attempt {
 interface Write {
   /** What the id in the path names, or 404; absent when the path has no id. */
   find?(fleet: Fleet, id: string): unknown;
-  parse(body: unknown): { day: number };
+  /** `found` is what the id in the path names. */
+  parse(body: unknown, found: never): { day: number };
   prepare(state: Contents, found: never, body: never, context: Context): PreparedWrite;
 }
 
@@ -99,6 +100,11 @@ export class Contents {
 export function find({ fleet }: Contents, name: WriteName, id: string): unknown {
   const write: Write = WRITES[name];
   return write.find?.(fleet, id);
+}
+
+export function parse(state: Contents, name: WriteName, id: string, body: unknown): { day: number } {
+  const write: Write = WRITES[name];
+  return write.parse(body, find(state, name, id) as never);
 }
 
 export function prepare(

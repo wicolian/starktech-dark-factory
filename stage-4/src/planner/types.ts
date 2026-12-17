@@ -38,7 +38,10 @@ export interface PlannerInput {
     /** Those that are current or still to come, both days included. */
     freezes: { from: number; until: number }[];
   }[];
-  /** `pkg` is -1 for a package without a release. `covers[i]`: release i is inside a range. */
+  /**
+   * With their present ranges and severity; withdrawn ones are left out. `pkg` is -1 for a package
+   * without a release. `covers[i]`: release i is inside a range.
+   */
   advisories: {
     id: string;
     pkg: number;
@@ -49,10 +52,19 @@ export interface PlannerInput {
     publishedDay: number;
     exploitedDay: number | null;
   }[];
-  /** The open exposures. */
-  exposures: { deployment: number; advisory: number; openedDay: number; fixBy: number }[];
+  /** The open exposures. `acceptedUntil`: the last day its risk is accepted, null when it is not on the plan's day. */
+  exposures: { deployment: number; advisory: number; openedDay: number; fixBy: number; acceptedUntil: number | null }[];
   /** Earlier plans, oldest first. */
-  history: { day: number; slots: number }[];
+  history: {
+    day: number;
+    slots: number;
+    /**
+     * What the plan asked for. `shownDay`: the day of the first scan, dated on or after the plan, that
+     * found the release or a newer one. `seenDay`: the highest accepted day when that scan had
+     * arrived. Both are null while no scan shows it; the upgrade has failed or nothing reported it yet.
+     */
+    upgrades: { deployment: number; pkg: number; release: number; shownDay: number | null; seenDay: number | null }[];
+  }[];
 }
 
 export interface PlannedUpgrade {

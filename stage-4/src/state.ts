@@ -22,6 +22,9 @@ import type {
   YankBody,
 } from './wire.ts';
 
+/** How far below the highest accepted day a scan may be dated. */
+const LATE_DAYS = 14;
+
 /** A write that passed its checks. No answer changes until `commit` runs, and `commit` cannot fail. */
 export interface PreparedWrite {
   status: number;
@@ -36,6 +39,8 @@ export class Fleet {
   day = 0;
   /** Days before this one cannot be read. */
   #firstReadableDay = 0;
+  /** What was known at the end of a day before this one cannot be told. */
+  #firstKnownDay = 0;
   #teams = new Set<string>();
   /** In id order. */
   #deployments = new Map<string, Deployment>();
@@ -68,6 +73,11 @@ export class Fleet {
     this.#firstReadableDay = this.day;
   }
 
+  /** Scans of days before the present one are refused from now on, and `known` starts at this day. */
+  closeKnown(): void {
+    this.#firstKnownDay = this.day;
+  }
+
   /** The day a read shows: `asOf`, or the present one. Refuses a day that cannot be read. */
   readableDay(asOf: number | undefined): number {
     if (asOf === undefined) return this.day;
@@ -75,6 +85,11 @@ export class Fleet {
       throw invalid(`as_of must be an integer from ${this.#firstReadableDay} to ${this.day}`);
     }
     return asOf;
+  }
+
+  /** The lowest day a scan may carry. */
+  get earliestScanDay(): number {
+    return Math.max(this.day - LATE_DAYS, this.#firstKnownDay);
   }
 
   hasTeam(id: string): boolean {

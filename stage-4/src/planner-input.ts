@@ -78,8 +78,9 @@ function plannerInput({ day, slots }: PlanBody, known: Known): PlannerInput {
         advisory: advisoryIndex.get(advisory)!,
         openedDay,
         fixBy,
+        acceptedUntil: null,
       })),
     ),
-    history: Array.from(known.plans, ([planDay, past]) => ({ day: planDay, slots: past.slots })),
+    history: Array.from(known.plans, ([planDay, past]) => ({ day: planDay, slots: past.slots, upgrades: [] })),
   };
 }

@@ -7,7 +7,7 @@ import type { Entry } from './replay.ts';
 import type { Fleet } from './state.ts';
 import { foreign, readDocument } from './transfer.ts';
 import * as wire from './wire.ts';
-import { commit, find, prepare, WRITES } from './writes.ts';
+import { commit, find, parse, prepare } from './writes.ts';
 import type { Attempt, Contents, WriteName } from './writes.ts';
 
 /** The running service: the state, and the journal that makes each answer outlive the process. */
@@ -35,8 +35,8 @@ export class Service {
   }
 
   /** The body as the write names it, or 422. */
-  parse(name: WriteName, body: unknown): { day: number } {
-    return WRITES[name].parse(body);
+  parse(name: WriteName, id: string, body: unknown): { day: number } {
+    return parse(this.#state, name, id, body);
   }
 
   /** The stored answer to a repeated request, 409 for a key used for another one, undefined for a new key. */

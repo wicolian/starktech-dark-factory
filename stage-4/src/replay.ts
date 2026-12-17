@@ -1,7 +1,7 @@
 import type { Upgrade } from './planner-input.ts';
 import * as wire from './wire.ts';
 import type { ResetBody } from './wire.ts';
-import { commit, Contents, prepare, WRITES } from './writes.ts';
+import { commit, Contents, parse, prepare } from './writes.ts';
 import type { Attempt, Form, WriteName } from './writes.ts';
 
 /**
@@ -40,7 +40,7 @@ export function replay(history: string[]): Contents {
       state = new Contents(wire.parseReset(entry[1]));
     } else if (entry[0] === 'accepted') {
       const [, attempt, name, id, raw, upgrades] = entry;
-      const body = WRITES[name].parse(raw);
+      const body = parse(state, name, id, raw);
       const decided = upgrades?.map(({ deployment_id, ecosystem = 'plain', package: name, version }) =>
         ({ deployment_id, ecosystem, package: name, version }));
       const form = index < stage1End ? stage1Form : index < stage2End ? stage2Form : undefined;

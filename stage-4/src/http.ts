@@ -175,7 +175,7 @@ function write(service: Service, caller: Caller, request: Request, name: WriteNa
   try {
     service.find(name, id);
     if (!attempt) throw invalid('Idempotency-Key must be 1 to 200 characters');
-    const body = service.parse(name, parseJson(request.body));
+    const body = service.parse(name, id, parseJson(request.body));
     return service.repeated(attempt) ?? service.write(attempt, name, id, body);
   } catch (error) {
     if (!(error instanceof ApiError)) throw error;
