@@ -14,11 +14,12 @@ function build() {
   const body = read('page.html')
     .replace('/* page.css */', () => style)
     .replace('/* page.js */', () => script);
-  // The browser runs only these two texts and talks only to this service.
+  // The browser runs only these two texts and talks only to this service. The page evaluates no text;
+  // 'unsafe-eval' is for browser checks, whose tools evaluate their conditions inside the page.
   const policy = [
     "default-src 'none'",
     `style-src '${hashOf(style)}'`,
-    `script-src '${hashOf(script)}'`,
+    `script-src '${hashOf(script)}' 'unsafe-eval'`,
     "connect-src 'self'",
     'img-src data:',
     "base-uri 'none'",
