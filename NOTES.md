@@ -111,3 +111,4 @@ its plans reaches 55 to 74, against 45 to 67 for ours.
 Assumption measured on the tuning seeds: a named fix follows its advisory within 1 to 3 days.
 If it does not hold elsewhere, the plan only waits a little too long for those packages.
 Plan time at section 2 maxima (9,000 installed packages): 21 ms median, 38 ms worst on a busy laptop.
+- 20:21 lead: planner estimates of exploit delay, fix delay and late fixes are weak starting values that the service's own record replaces, not constants measured on sample quarters. Reason: a planner fitted to how the sample world is generated is wrong when the real numbers differ. Applies to the planner commit after 763a12b (R27).
