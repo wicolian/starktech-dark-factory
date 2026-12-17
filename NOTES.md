@@ -188,14 +188,14 @@ Work for later.
 
 ## Open gaps
 
-What is known and not closed in the four stages. Stage 4 stands at 3f9cf90, with the planner of 9a85dd9 under review; its verdict may change a line.
+What is known and not closed in the four stages. Stage 4 is judged on the planner of 9a85dd9; its verdict may change a line.
 
 **Answers and operation**
 
 | Gap | Stage | Evidence | Who would notice | To close it |
 |---|---|---|---|---|
 | An import blocks every other request while it runs | all | 6.9 s on the builder's stage 4 fleet, one CPU, 64bcb2c, `stress.ts --scans 300`; the limit for the import itself is 10 s | Anyone who reads during an import: the answer comes after it, so later than 1 s | Replay the document in slices between requests, or in a worker thread |
-| Memory during an import: old and new state side by side | 4 | Peak 1.86 GiB of 3 on the builder's fleet (64bcb2c), 1.52 and 1.10 GiB on the judge's two (3f9cf90); goal 1.6 | Whoever runs it with less than 2 GiB | Drop the old state first, which gives up that a refused document changes nothing, or a smaller form of the history |
+| Memory during an import: old and new state side by side | 4 | Peak 1.86 GiB of 3 on the builder's fleet (64bcb2c), 1.40 and 1.22 GiB on the judge's two (9a85dd9); goal 1.6 | Whoever runs it with less than 2 GiB | Drop the old state first, which gives up that a refused document changes nothing, or a smaller form of the history |
 | An acknowledged write survives a killed process or container, not a power cut | all | `journal.ts` syncs snapshots, not each record; by decision (19:59 designer) | An operator whose machine loses power: the last writes may be missing | One `fsync` for all writes that wait, and a new measurement of the answer times |
 | New connections freeze for 1 to 6 s on a Mac outside a container | 4 | 66 connections waited 3.9 to 5.9 s to connect; none of four container runs had a freeze | Who runs `stress.ts` against a service started directly on a Mac | Nothing in the service. Measure in a container. That closed connections pile up in macOS is likely, not tested |
 | The dashboard shows the first 50 exposures and cannot turn the page | 2 to 4 | `FEATURES.md`, "More than 50 exposures" | A person in operations with a long list; the filter by ecosystem narrows it | A button that reads on with `after` |
@@ -205,7 +205,7 @@ What is known and not closed in the four stages. Stage 4 stands at 3f9cf90, with
 
 | Gap | Stage | Evidence | Who would notice | To close it |
 |---|---|---|---|---|
-| p99 of `/plans` over the goal of 200 ms at full volume on one CPU; no plan over 500 ms | 3, 4 | Builder's fleet: 276 ms, slowest 281 (041e436); 297 ms, slowest 333 (64bcb2c). Judge's stage 4 fleets: 193 ms ordinary, 231 ms hard (3f9cf90) | Nobody at the 1 s limit of the requirements; a slower machine has less room | See "Speed still to win" below |
+| p99 of `/plans` over the goal of 200 ms at full volume on one CPU; no plan over 500 ms | 3, 4 | Builder's fleet: 276 ms, slowest 281 (041e436); 297 ms, slowest 333 (64bcb2c). Judge's stage 4 fleets, p99: 182 ms ordinary, 190 ms hard (9a85dd9, quiet machine); 193 and 231 ms for 3f9cf90 on a busier one | Nobody at the 1 s limit of the requirements; a slower machine has less room | See "Speed still to win" below |
 | The bound on the plan search: where it is reached, a slot may stay unused although a set exists | 3, 4 | Reached in 3 of 18 plans on made-up fleets whose 300 deployments all run different releases (slowest plan 1.0 s on a busy laptop, 0.8 s before), in none of 180 on each of three full-volume fleets. Measured in stage 3 (7dd967c), not again in stage 4 | A fleet with no two deployments alike and tightly linked packages. That was only tried on made-up data, so how near a real fleet comes is unknown | A search that shares work between deployments that are similar, not only equal |
 | The bound on the search also changed the choice on the builder's fleet | 3 | Other upgrades than e5f609c on 38 of 180 days; 1,086 instead of 1,478 shared upgrades on day 0, with equal slots. The tuning quarters score the same | Unknown: the loss on that fleet was not measured | Play the fleet as a quarter with both planners |
 
