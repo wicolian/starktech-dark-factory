@@ -13,3 +13,12 @@ that a new probe never changes a service's tree hash.
 `oracle.py` is a plain model of the requirements; the fuzz compares every answer with it.
 `oracle.py serve PORT` runs the model as a service, to test the probes themselves.
 `clauses.md` names the proof of every clause of the requirements text.
+
+Full volume and scoring (heavy, one at a time):
+
+    python3 checks/stage-1/volume.py gen DIR                     request files at the maxima, for gate.sh --data DIR
+    bash checks/stage-1/onecpu.sh STAGE_DIR DIR OUT_DIR          one CPU, client inside the Docker network, import time
+    python3 checks/stage-1/faults.py STAGE_DIR SCRATCH_DIR       planted faults, every one must be caught
+
+`factory/checks/estimate.py` and the task's check tool need `httpx`, `pytest` and `playwright`: run them with a
+virtual environment made from the kickoff's `harness/requirements.txt`, not with the system python.

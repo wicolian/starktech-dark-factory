@@ -129,6 +129,7 @@ Designer's counterexamples, played offline:
 Plan time at section 2 maxima (9,000 installed packages): 21 ms median, 38 ms worst on a busy laptop.
 - 20:21 lead: planner estimates of exploit delay, fix delay and late fixes are weak starting values that the service's own record replaces, not constants measured on sample quarters. Reason: a planner fitted to how the sample world is generated is wrong when the real numbers differ. Applies to the planner commit after 763a12b (R27).
 - 20:24 judge: diff review of every planner commit checks, by the lead's decision, that no constant is there that only the simulator explains. Exploit delay and fix timing start from round values with a stated reason and give way to what the service has seen; exploits that have not happened yet count as open cases. 763a12b does not meet this and is not the candidate.
+- 20:31 judge: ACCEPT 632686f, `stage-1/` tree a19e0bc00e74849200007bb85ae427d80faa3588. Score 57.3 on seeds 7001-7008, worst 52.5; safe version 53.7. Later stages: score on seeds other than 7001-7008 too.
 
 ### Confirmation of 632686f
 
