@@ -111,11 +111,13 @@ Losses in millions, played offline on sample quarters with the planner of 16baf2
 
 ACCEPT 632686f by judge at 20:30, tree a19e0bc00e74849200007bb85ae427d80faa3588, recorded in `FREEZE`. 19:49 to 20:30, no RETURN. Score on unseen seeds 7001 to 7008: mean 57.3, worst 52.5 (safe version 53.7). One planner (763a12b) was withdrawn before its verdict, because constants matched the sample world.
 
-## Next stage: clean-up found while reading the code
+## Clean-up at the start of stage 2 (builder)
 
-- The severity bands and the factors 10 and 5 are written in `state.ts` and in `planner/weight.ts`. Keep them in one place, or the planner may work against a different loss. `checks/stage-1/faults.py` looks for one of these lines in `state.ts`.
-- `Change` in `state.ts` means any write that passed its checks, next to `change()`, which is one write. `class State` is in `service.ts`, while `state.ts` holds `Fleet`. Suggested names: `PreparedWrite` and `Contents`.
-- The path id is looked up in `http.ts` (`find`) and again in `WRITES` in `service.ts`. An optional `find` in `WRITES` would keep it in one place.
+Same behaviour as the frozen stage 1: after sample quarter 501 both export the same bytes.
+
+- The severity bands and the factors 10 and 5 are only in `planner/weight.ts`; `state.ts` imports them. The planted fault "severity 90 gets 30 days" in `checks/stage-1/faults.py` applies to `planner/weight.ts` from stage 2 on.
+- A write that passed its checks is a `PreparedWrite`; what a reset or an import replaces is `Contents`.
+- The id in a path is looked up in one place, `find` in `WRITES` (`service.ts`).
 
 ## Planner evidence: stage 1 (optimizer)
 

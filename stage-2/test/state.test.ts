@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
 import { Journal } from '../src/journal.ts';
 import { Fleet } from '../src/state.ts';
-import type { Change } from '../src/state.ts';
+import type { PreparedWrite } from '../src/state.ts';
 import { inRanges } from '../src/version.ts';
 import { newFolder, SETUP, start } from './client.ts';
 
@@ -16,8 +16,8 @@ async function fresh(folder?: string, setup?: unknown) {
 }
 
 /** Carries out a write as the service does. */
-function accept(fleet: Fleet, day: number, change: Change): any {
-  const answer = change.commit();
+function accept(fleet: Fleet, day: number, write: PreparedWrite): any {
+  const answer = write.commit();
   fleet.accept(day);
   return answer;
 }

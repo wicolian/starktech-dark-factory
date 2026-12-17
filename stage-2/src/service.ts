@@ -5,7 +5,7 @@ import { Answers } from './idempotency.ts';
 import type { Answer } from './idempotency.ts';
 import type { Journal } from './journal.ts';
 import { Fleet } from './state.ts';
-import type { Change, Upgrade } from './state.ts';
+import type { Advisory, Deployment, PreparedWrite, Upgrade } from './state.ts';
 import { foreign, Ledger, readDocument } from './transfer.ts';
 import * as wire from './wire.ts';
 import type { ResetBody, TokenBody } from './wire.ts';
@@ -27,9 +27,14 @@ type Entry =
   | ['refused', Attempt, number, string];
 
 interface Write {
+  /** What the id in the path names, or 404; absent when the path has no id. */
+  find?(fleet: Fleet, id: string): unknown;
   parse(body: unknown): { day: number };
-  prepare(state: State, id: string, body: never, decided?: Upgrade[]): Change;
+  prepare(state: Contents, found: never, body: never, decided?: Upgrade[]): PreparedWrite;
 }
+
+const findAdvisory = (fleet: Fleet, id: string) => fleet.advisory(id);
+const findDeployment = (fleet: Fleet, id: string) => fleet.deployment(id);
 
 export type WriteName = keyof typeof WRITES;
 
@@ -43,16 +48,19 @@ const WRITES = {
     prepare: ({ fleet }, _, body: wire.AdvisoryBody) => fleet.publish(body),
   },
   exploited: {
+    find: findAdvisory,
     parse: wire.parseFlag,
-    prepare: ({ fleet }, id, body: wire.FlagBody) => fleet.flagExploited(fleet.advisory(id), body),
+    prepare: ({ fleet }, advisory: Advisory, body: wire.FlagBody) => fleet.flagExploited(advisory, body),
   },
   scan: {
+    find: findDeployment,
     parse: wire.parseScan,
-    prepare: ({ fleet }, id, body: wire.ScanBody) => fleet.scan(fleet.deployment(id), body),
+    prepare: ({ fleet }, deployment: Deployment, body: wire.ScanBody) => fleet.scan(deployment, body),
   },
   change: {
+    find: findDeployment,
     parse: wire.parseChange,
-    prepare: ({ fleet }, id, body: wire.ChangeBody) => fleet.change(fleet.deployment(id), body),
+    prepare: ({ fleet }, deployment: Deployment, body: wire.ChangeBody) => fleet.change(deployment, body),
   },
   plan: {
     parse: wire.parsePlan,
@@ -65,7 +73,7 @@ const WRITES = {
 } satisfies Record<string, Write>;
 
 /** Everything a reset or an import replaces at once. */
-class State {
+class Contents {
   readonly fleet: Fleet;
   readonly tokens = new Tokens();
   readonly answers = new Answers();
@@ -83,7 +91,7 @@ class State {
 
 /** The running service: the state, and the journal that makes each answer outlive the process. */
 export class Service {
-  #state: State;
+  #state: Contents;
   #journal: Journal;
 
   /** Continues where the journal's last writer stopped, however it stopped. */
@@ -98,6 +106,11 @@ export class Service {
 
   callerOf(token: string): Caller | null {
     return this.#state.tokens.callerOf(token);
+  }
+
+  /** Checks that the id in the path names something, or 404. */
+  find(name: WriteName, id: string): void {
+    find(this.#state, name, id);
   }
 
   /** The body as the write names it, or 422. */
@@ -148,7 +161,7 @@ export class Service {
   }
 
   #replace(history: string[]): void {
-    let state: State;
+    let state: Contents;
     try {
       state = replay(history);
     } catch {
@@ -165,23 +178,28 @@ export class Service {
   }
 }
 
-function prepare(state: State, name: WriteName, id: string, body: unknown, decided?: Upgrade[]): Change {
-  return WRITES[name].prepare(state, id, body as never, decided);
+function find({ fleet }: Contents, name: WriteName, id: string): unknown {
+  const write: Write = WRITES[name];
+  return write.find?.(fleet, id);
 }
 
-function commit(state: State, attempt: Attempt, day: number, change: Change): Answer {
+function prepare(state: Contents, name: WriteName, id: string, body: unknown, decided?: Upgrade[]): PreparedWrite {
+  return WRITES[name].prepare(state, find(state, name, id) as never, body as never, decided);
+}
+
+function commit(state: Contents, attempt: Attempt, day: number, change: PreparedWrite): Answer {
   const answer = { status: change.status, body: JSON.stringify(change.commit()) };
   state.fleet.accept(day);
   state.answers.store(attempt.caller, attempt.key, attempt.signature, answer);
   return answer;
 }
 
-function replay(history: Iterable<string>): State {
-  let state = new State();
+function replay(history: Iterable<string>): Contents {
+  let state = new Contents();
   for (const line of history) {
     const entry = JSON.parse(line) as Entry;
     if (entry[0] === 'reset') {
-      state = new State(wire.parseReset(entry[1]));
+      state = new Contents(wire.parseReset(entry[1]));
     } else if (entry[0] === 'accepted') {
       const [, attempt, name, id, raw, upgrades] = entry;
       const body = WRITES[name].parse(raw);
@@ -195,7 +213,7 @@ function replay(history: Iterable<string>): State {
   return state;
 }
 
-function giveToken({ fleet, tokens }: State, body: TokenBody): Change {
+function giveToken({ fleet, tokens }: Contents, body: TokenBody): PreparedWrite {
   const { token, day, ...named } = body;
   if ('team_id' in named && !fleet.hasTeam(named.team_id)) {
     throw new ApiError(404, 'not_found', `no team ${named.team_id}`);

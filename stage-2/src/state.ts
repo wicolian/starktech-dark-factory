@@ -1,6 +1,7 @@
 import { ApiError } from './errors.ts';
 import { plan } from './planner/index.ts';
 import type { PlannedUpgrade, PlannerInput } from './planner/index.ts';
+import { EXPLOITED_FACTOR, fixDays, OVERDUE_FACTOR } from './planner/weight.ts';
 import { compareVersions, inRanges } from './version.ts';
 import type { Range } from './version.ts';
 import type {
@@ -27,7 +28,7 @@ interface Package {
   advisories: Advisory[];
 }
 
-interface Advisory {
+export interface Advisory {
   id: string;
   package: string;
   ranges: Range[];
@@ -45,7 +46,7 @@ interface Exposure {
   fixBy: number;
 }
 
-interface Deployment {
+export interface Deployment {
   id: string;
   teamId: string;
   criticality: number;
@@ -71,15 +72,12 @@ export interface ExposureFilter {
 }
 
 /** A write that passed its checks. Nothing has changed until `commit` runs, and `commit` cannot fail. */
-export interface Change {
+export interface PreparedWrite {
   status: number;
   commit(): object;
   /** A plan's outcome, kept with the request so that a replay does not plan again. */
   upgrades?: Upgrade[];
 }
-
-const EXPLOITED_FACTOR = 10;
-const OVERDUE_FACTOR = 5;
 
 /** Everything known about the organization. Reads answer as of `day`, the highest accepted day. */
 export class Fleet {
@@ -133,7 +131,7 @@ export class Fleet {
 
   // Writes
 
-  release(body: ReleaseBody): Change {
+  release(body: ReleaseBody): PreparedWrite {
     const { version, day } = body;
     const known = this.#packages.get(body.package);
     if (known?.positions.has(version)) {
@@ -152,7 +150,7 @@ export class Fleet {
     };
   }
 
-  publish(body: AdvisoryBody): Change {
+  publish(body: AdvisoryBody): PreparedWrite {
     if (this.#advisories.has(body.advisory_id)) {
       throw new ApiError(409, 'already_exists', `advisory ${body.advisory_id} already exists`);
     }
@@ -186,7 +184,7 @@ export class Fleet {
     };
   }
 
-  flagExploited(advisory: Advisory, body: FlagBody): Change {
+  flagExploited(advisory: Advisory, body: FlagBody): PreparedWrite {
     if (advisory.exploitedDay !== null) {
       throw new ApiError(409, 'already_exploited', `advisory ${advisory.id} is already flagged`);
     }
@@ -199,7 +197,7 @@ export class Fleet {
     };
   }
 
-  scan(deployment: Deployment, body: ScanBody): Change {
+  scan(deployment: Deployment, body: ScanBody): PreparedWrite {
     for (const item of body.packages) {
       if (!this.#packages.get(item.package)?.positions.has(item.version)) {
         throw new ApiError(409, 'unknown_release', `${item.package} ${item.version} has not been released`);
@@ -232,7 +230,7 @@ export class Fleet {
     };
   }
 
-  change(deployment: Deployment, body: ChangeBody): Change {
+  change(deployment: Deployment, body: ChangeBody): PreparedWrite {
     return {
       status: 200,
       commit: () => {
@@ -244,7 +242,7 @@ export class Fleet {
   }
 
   /** `decided` is the stored outcome when a past plan is replayed. */
-  plan(body: PlanBody, decided?: Upgrade[]): Change {
+  plan(body: PlanBody, decided?: Upgrade[]): PreparedWrite {
     const { day, slots } = body;
     if (this.#plans.has(day)) throw new ApiError(409, 'already_planned', `day ${day} already has a plan`);
     const upgrades = decided ?? this.#decide(body);
@@ -403,14 +401,7 @@ export function advisoryView(advisory: Advisory): object {
 }
 
 function openExposure(advisory: Advisory, day: number): Exposure {
-  return { advisory, openedDay: day, fixBy: day + daysToFix(advisory.severity) };
-}
-
-function daysToFix(severity: number): number {
-  if (severity >= 90) return 7;
-  if (severity >= 70) return 30;
-  if (severity >= 40) return 90;
-  return 180;
+  return { advisory, openedDay: day, fixBy: day + fixDays(advisory.severity) };
 }
 
 function notFound(kind: string, id: string): ApiError {

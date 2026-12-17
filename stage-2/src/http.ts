@@ -24,11 +24,8 @@ interface Reply {
 type Route = { method: 'GET' | 'POST'; path: RegExp } & (
   | { open: (service: Service, body: Buffer) => Reply }
   | { allowed: Role[]; read: (service: Service, caller: Caller, id: string, query: URLSearchParams) => object }
-  | { allowed: Role[]; write: WriteName; find?: (service: Service, id: string) => unknown }
+  | { allowed: Role[]; write: WriteName }
 );
-
-const findDeployment = (service: Service, id: string) => service.fleet.deployment(id);
-const findAdvisory = (service: Service, id: string) => service.fleet.advisory(id);
 
 const ROUTES: Route[] = [
   { method: 'GET', path: /^\/health$/, open: () => json(200, { status: 'ok' }) },
@@ -52,33 +49,15 @@ const ROUTES: Route[] = [
   { method: 'POST', path: /^\/tokens$/, allowed: ['ops'], write: 'token' },
   { method: 'POST', path: /^\/releases$/, allowed: ['feed'], write: 'release' },
   { method: 'POST', path: /^\/advisories$/, allowed: ['feed'], write: 'publish' },
-  {
-    method: 'POST',
-    path: /^\/advisories\/([^/]+)\/exploited$/,
-    allowed: ['feed'],
-    write: 'exploited',
-    find: findAdvisory,
-  },
+  { method: 'POST', path: /^\/advisories\/([^/]+)\/exploited$/, allowed: ['feed'], write: 'exploited' },
   {
     method: 'GET',
     path: /^\/advisories\/([^/]+)$/,
     allowed: ['ops'],
     read: (service, _, id) => advisoryView(service.fleet.advisory(id)),
   },
-  {
-    method: 'POST',
-    path: /^\/deployments\/([^/]+)\/scans$/,
-    allowed: ['scanner'],
-    write: 'scan',
-    find: findDeployment,
-  },
-  {
-    method: 'POST',
-    path: /^\/deployments\/([^/]+)\/changes$/,
-    allowed: ['ops'],
-    write: 'change',
-    find: findDeployment,
-  },
+  { method: 'POST', path: /^\/deployments\/([^/]+)\/scans$/, allowed: ['scanner'], write: 'scan' },
+  { method: 'POST', path: /^\/deployments\/([^/]+)\/changes$/, allowed: ['ops'], write: 'change' },
   {
     method: 'GET',
     path: /^\/deployments\/([^/]+)$/,
@@ -150,24 +129,17 @@ function dispatch(service: Service, request: Request): Reply {
     }
     const id = decodeId(match[1] ?? '');
     if ('read' in route) return json(200, route.read(service, caller, id, request.query));
-    return write(service, caller, request, route.write, () => route.find?.(service, id), id);
+    return write(service, caller, request, route.write, id);
   }
   throw new ApiError(404, 'not_found', `no endpoint ${request.method} ${request.path}`);
 }
 
 /** The order of section 4: path ids, body, repeated key, day, state. Every refusal under a valid key is kept. */
-function write(
-  service: Service,
-  caller: Caller,
-  request: Request,
-  name: WriteName,
-  checkPath: () => unknown,
-  id: string,
-): Answer {
+function write(service: Service, caller: Caller, request: Request, name: WriteName, id: string): Answer {
   const key = readKey(request.headers['idempotency-key']);
   const attempt = key === null ? null : { caller: caller.key, key, signature: signatureOf(request.path, request.body) };
   try {
-    checkPath();
+    service.find(name, id);
     if (!attempt) throw invalid('Idempotency-Key must be 1 to 200 characters');
     const body = service.parse(name, parseJson(request.body));
     return service.repeated(attempt) ?? service.write(attempt, name, id, body);
