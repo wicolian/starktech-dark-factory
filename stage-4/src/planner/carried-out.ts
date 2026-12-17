@@ -13,18 +13,24 @@ export interface Hidden {
 }
 
 export interface CarriedOut {
+  /** The share of upgrades that teams carry out when they have not stopped. */
+  share: number;
   /** The upgrades without an answer so far, per deployment, by package. */
   hidden: Map<number, Hidden>[];
   /** The chance that the team of the deployment has not stopped carrying out upgrades, so many days ahead. */
   goesOn(deployment: number, ahead: number): number;
 }
 
-/** Nine of ten upgrades are carried out and nine of ten changes are reported the next day. Guesses, counted as ten cases seen. */
-const START_SHARE = 0.9;
+/** Nine of ten upgrades are carried out, and nine of ten changes are reported the next day. Two guesses, each counted as ten cases seen. */
+const START_CARRIED_OUT = 0.9;
+const START_NEXT_DAY = 0.9;
 const START_CASES = 10;
 /** Some upgrades always fail, so that no failure is taken for impossible. */
 const MOST_CARRIED_OUT = 0.99;
-/** The chance that a scan shows an upgrade of a team that has stopped. Not 0: part of a team may go on. */
+/**
+ * The chance that a scan shows an upgrade of a team that has stopped. Not 0, but so low that one upgrade
+ * shown speaks against a stop. So a stop of only part of a team is seldom found.
+ */
 const SHOWN_THOUGH_STOPPED = 0.001;
 /** Rounds that refine the share carried out and the stops of teams: the two depend on each other. */
 const ROUNDS = 5;
@@ -45,7 +51,7 @@ interface Asked {
 
 export function carriedOut(input: PlannerInput): CarriedOut {
   const { day: today, deployments } = input;
-  const history = input.history.filter(({ day }) => day > today - RECORD_DAYS);
+  const history = countOnce(input.history.filter(({ day }) => day > today - RECORD_DAYS));
   const asked = history.flatMap((plan) => askedBy(plan, input));
   const reported = reportedWithin(history, today);
   /** The chance that no scan shows any of the upgrades, given the share that is carried out. */
@@ -54,9 +60,11 @@ export function carriedOut(input: PlannerInput): CarriedOut {
     return answered ? allFailed : allFailed + (1 - allFailed) * (1 - reported(today - day));
   };
 
+  // When nothing at all is shown, the scanner may be silent. That says nothing about the teams.
+  const daysWithScans = new Set(asked.filter(({ shown }) => shown > 0).map(({ day }) => day));
   const firstDay = history[0]?.day ?? today;
   const teams = 1 + deployments.reduce((most, { team }) => Math.max(most, team), -1);
-  let share = START_SHARE;
+  let share = START_CARRIED_OUT;
   let pace = START_PACE;
   let stopped: number[][] = [];
   for (let round = 0; round < ROUNDS; round++) {
@@ -64,6 +72,7 @@ export function carriedOut(input: PlannerInput): CarriedOut {
       Array.from({ length: today - firstDay + 1 }, (): Evidence => ({ going: 1, stopped: 1 }))
     ));
     for (const of of asked) {
+      if (!daysWithScans.has(of.day)) continue;
       const day = evidence[deployments[of.deployment].team][of.day - firstDay];
       const silent = silence(of, share);
       day.going *= of.shown > 0 ? 1 - (1 - share) ** of.upgrades.length : silent;
@@ -74,7 +83,7 @@ export function carriedOut(input: PlannerInput): CarriedOut {
     }
     ({ stopped, pace } = findStops(evidence, pace));
 
-    let shown = START_CASES * START_SHARE;
+    let shown = START_CASES * START_CARRIED_OUT;
     let expected = START_CASES;
     for (const { day, deployment, upgrades, shown: own, answered } of asked) {
       const going = 1 - stopped[deployments[deployment].team][day - firstDay];
@@ -87,6 +96,7 @@ export function carriedOut(input: PlannerInput): CarriedOut {
   const open: Asked[][] = deployments.map(() => []);
   for (const of of asked) if (!of.answered) open[of.deployment].push(of);
   return {
+    share,
     hidden: open.map((plans, deployment) => {
       const going = plans.map(({ day }) => 1 - stopped[deployments[deployment].team][day - firstDay]);
       return hiddenUpgrades(plans, going, share, (day) => reported(today - day));
@@ -96,6 +106,42 @@ export function carriedOut(input: PlannerInput): CarriedOut {
       return 1 - stoppedLater(now, ahead, pace);
     },
   };
+}
+
+/**
+ * The plans, with each scan that shows an upgrade counted for one of them: the newest one before the
+ * day of the scan. Older plans that asked for the same had failed. Left out is what says nothing of
+ * whether a team carries upgrades out:
+ * - an upgrade to what ran before its day, as known now: there was nothing to do;
+ * - one for another release that a newer plan replaced before the scan: it may have worked or not.
+ */
+function countOnce(history: PlannerInput['history']): PlannerInput['history'] {
+  type Upgrade = PlannerInput['history'][number]['upgrades'][number];
+  const earlier = new Map<number, Map<number, Upgrade[]>>();
+  const unknown = new Set<Upgrade>();
+  const counted = history.map(({ day, slots, upgrades }) => ({
+    day,
+    slots,
+    upgrades: upgrades.flatMap((upgrade) => {
+      const { deployment, pkg, release, shownDay } = upgrade;
+      if (!earlier.has(deployment)) earlier.set(deployment, new Map());
+      const ofDeployment = earlier.get(deployment)!;
+      if (!ofDeployment.has(pkg)) ofDeployment.set(pkg, []);
+      const before = ofDeployment.get(pkg)!;
+      if (before.some((older) => older.release >= release && older.shownDay !== null && older.shownDay <= day)) return [];
+      if (shownDay !== null && shownDay > day) {
+        for (const older of before) {
+          if (older.shownDay !== shownDay) continue;
+          if (older.release === release) older.shownDay = older.seenDay = null;
+          else unknown.add(older);
+        }
+      }
+      const own = { ...upgrade };
+      before.push(own);
+      return [own];
+    }),
+  }));
+  return counted.map((plan) => ({ ...plan, upgrades: plan.upgrades.filter((upgrade) => !unknown.has(upgrade)) }));
 }
 
 function askedBy({ day, upgrades }: PlannerInput['history'][number], { deployments }: PlannerInput): Asked[] {
@@ -128,7 +174,7 @@ function reportedWithin(history: PlannerInput['history'], today: number): (days:
       all++;
     }
   }
-  let sum = START_CASES * START_SHARE;
+  let sum = START_CASES * START_NEXT_DAY;
   const shares = seen.map((count) => (sum += count) / all);
   return (days) => (days > 0 ? shares[days] : 0);
 }
