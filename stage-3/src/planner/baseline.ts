@@ -1,5 +1,4 @@
 import { Plan } from './plan.ts';
-import { slotKey } from './rules.ts';
 import type { Moves } from './sets.ts';
 import type { PlannedUpgrade, PlannerInput } from './types.ts';
 import { exposureWeight } from './weight.ts';
@@ -33,22 +32,9 @@ export function baselinePlan(input: PlannerInput): PlannedUpgrade[] {
   const fewest = (exposure: Exposure): Moves | null =>
     plan.setFor(exposure.deployment, pkgOf(exposure), plan.closing(exposure));
 
-  // Slots only run out. So what found nothing for an exposure finds nothing again until its
-  // deployment is upgraded, or a slot comes into use that the deployment could share.
+  // What found nothing for an exposure finds nothing again until its deployment is upgraded. A slot
+  // that another deployment brings into use does not help: it saves one slot here and takes one away.
   const changes = input.deployments.map(() => 0);
-  const runners = input.packages.map((): number[] => []);
-  input.deployments.forEach(({ runs }, deployment) => runs.forEach(({ pkg }) => runners[pkg].push(deployment)));
-  const shared = new Set<string>();
-  const add = (deployment: number, upgrades: Moves): void => {
-    plan.add(deployment, upgrades);
-    changes[deployment]++;
-    for (const [pkg, release] of upgrades) {
-      const slot = slotKey(input, { deployment, pkg, release });
-      if (!input.packages[pkg].sharesSlot || shared.has(slot)) continue;
-      shared.add(slot);
-      for (const runner of runners[pkg]) changes[runner]++;
-    }
-  };
 
   /** Walks the list once, or until `most` exposures got their upgrades. True when one did. */
   const walk = (find: typeof single, failedAt: Map<Exposure, number>, most: number): boolean => {
@@ -61,7 +47,8 @@ export function baselinePlan(input: PlannerInput): PlannedUpgrade[] {
         failedAt.set(exposure, changes[deployment]);
         continue;
       }
-      add(deployment, upgrades);
+      plan.add(deployment, upgrades);
+      changes[deployment]++;
       if (++added === most) break;
     }
     return added > 0;
