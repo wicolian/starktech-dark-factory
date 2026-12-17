@@ -1,5 +1,5 @@
 import { listCandidates } from './candidates.ts';
-import { isOpen, slotKey } from './rules.ts';
+import { Plan } from './plan.ts';
 import { costOfWaiting, expectedSlots, slotPrices } from './schedule.ts';
 import type { PlannedUpgrade, PlannerInput } from './types.ts';
 
@@ -16,32 +16,32 @@ export function policyPlan(input: PlannerInput): PlannedUpgrade[] {
     .map((candidate) => ({ ...candidate, urgency: costOfWaiting(candidate, prices) }))
     .sort((a, b) => b.urgency - a.urgency || a.pkg - b.pkg || a.deployments[0] - b.deployments[0]);
 
-  const open = input.deployments.map((deployment) => isOpen(deployment, input.day));
-  const upgrades: PlannedUpgrade[] = [];
-  for (const { pkg, release, deployments } of ranked.slice(0, input.slots)) {
-    for (const deployment of deployments) if (open[deployment]) upgrades.push({ deployment, pkg, release });
+  const plan = new Plan(input);
+  for (const { pkg, release, deployments } of ranked) {
+    for (const deployment of deployments) {
+      const upgrade = new Map([[pkg, release]]);
+      if (plan.isFree(deployment, pkg) && plan.allows(deployment, upgrade)) plan.add(deployment, upgrade);
+    }
   }
-  return fillSlots(input, upgrades, open);
+  fillSlots(input, plan);
+  return plan.upgrades;
 }
 
 /**
- * A plan may leave slots unused only when nothing allowed would close an exposure. The candidates
- * skip some upgrades that do: those that lose more than they save, or need another release.
+ * A plan may leave slots unused only when no set of upgrades that may join it would close an
+ * exposure. Each added set can make another one possible, so the list is walked again after one.
  */
-function fillSlots(input: PlannerInput, upgrades: PlannedUpgrade[], open: boolean[]): PlannedUpgrade[] {
-  const slots = new Set(upgrades.map((upgrade) => slotKey(input, upgrade)));
-  const planned = new Set(upgrades.map(({ deployment, pkg }) => `${deployment}/${pkg}`));
-  for (const { deployment, advisory } of input.exposures) {
-    if (slots.size >= input.slots) break;
-    const { pkg, covers } = input.advisories[advisory];
-    const run = input.deployments[deployment].runs.find((r) => r.pkg === pkg);
-    if (!run || !open[deployment] || planned.has(`${deployment}/${pkg}`)) continue;
-    const release = input.packages[pkg].releases.findLastIndex(({ yanked }, r) => !yanked && !covers[r]);
-    if (release <= run.release) continue;
-    const upgrade = { deployment, pkg, release };
-    upgrades.push(upgrade);
-    slots.add(slotKey(input, upgrade));
-    planned.add(`${deployment}/${pkg}`);
+function fillSlots(input: PlannerInput, plan: Plan): void {
+  let added = true;
+  while (added) {
+    added = false;
+    for (const exposure of input.exposures) {
+      if (plan.full) return;
+      const { pkg } = input.advisories[exposure.advisory];
+      const set = plan.setFor(exposure.deployment, pkg, plan.closing(exposure).reverse());
+      if (!set) continue;
+      plan.add(exposure.deployment, set);
+      added = true;
+    }
   }
-  return upgrades;
 }

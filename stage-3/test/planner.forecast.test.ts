@@ -27,7 +27,7 @@ function fleet(criticalities: number[], sharesSlot = false): PlannerInput {
     slots: 10,
     packages: [{
       ecosystem: sharesSlot ? 'wren' : 'plain', name: 'libz', sharesSlot,
-      releases: ['1.0.0', '1.1.0'].map((version) => ({ version, day: 0, yanked: false })),
+      releases: ['1.0.0', '1.1.0'].map((version) => ({ version, day: 0, yanked: false, requires: [] })),
     }],
     deployments: criticalities.map((criticality, i) => (
       { id: `d${i}`, criticality, windows: EVERY_DAY, runs: [{ pkg: 0, release: 0 }], freezes: [] }

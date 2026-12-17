@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { baselinePlan } from '../src/planner/baseline.ts';
 import { policyPlan } from '../src/planner/policy.ts';
 import { feedRecord, fixWait } from '../src/planner/record.ts';
-import type { PlannerInput } from '../src/planner/types.ts';
+import type { PlannerInput, Requirement } from '../src/planner/types.ts';
 
 function advisory(id: string, covers: boolean[], severity: number): PlannerInput['advisories'][number] {
   return { id, pkg: 0, ranges: [], covers, severity, likelihood: 0, publishedDay: 0, exploitedDay: null };
@@ -19,7 +19,7 @@ function fleet(): PlannerInput {
         ecosystem: 'plain',
         name: 'libz',
         sharesSlot: false,
-        releases: ['1.0.0', '1.1.0', '1.2.0'].map((version) => ({ version, day: 0, yanked: false })),
+        releases: ['1.0.0', '1.1.0', '1.2.0'].map((version) => ({ version, day: 0, yanked: false, requires: [] })),
       },
     ],
     deployments: [
@@ -155,13 +155,45 @@ function checkRules(input: PlannerInput, upgrades: ReturnType<typeof baselinePla
     assert.ok(u.release > input.deployments[u.deployment].runs.find((r) => r.pkg === u.pkg)!.release);
     assert.equal(input.packages[u.pkg].releases[u.release].yanked, false);
   }
+  const runs = input.deployments.map((d) => new Map(d.runs.map(({ pkg, release }) => [pkg, release])));
+  const moves = runs.map(() => new Map<number, number>());
+  for (const u of upgrades) moves[u.deployment].set(u.pkg, u.release);
+  moves.forEach((moved, d) => assert.ok(holds(input, runs[d], moved), 'a requirement is broken'));
   if (taken === input.slots) return;
+  const inUse = new Set(upgrades.filter((u) => input.packages[u.pkg].sharesSlot).map((u) => `${u.pkg}/${u.release}`));
   for (const { deployment, advisory: index } of input.exposures) {
     const { pkg, covers } = input.advisories[index];
-    const current = input.deployments[deployment].runs.find((r) => r.pkg === pkg)!.release;
-    const closes = covers.some((covered, r) => r > current && !covered && !input.packages[pkg].releases[r].yanked);
-    assert.ok(!open[deployment] || touched.has(`${deployment}/${pkg}`) || !closes, 'rule 4');
+    if (!open[deployment] || touched.has(`${deployment}/${pkg}`)) continue;
+    for (const added of everySet(input, runs[deployment], moves[deployment])) {
+      const target = added.get(pkg);
+      if (target === undefined || covers[target]) continue;
+      const slots = [...added].filter(([p, r]) => !inUse.has(`${p}/${r}`)).length;
+      const fits = taken + slots <= input.slots && holds(input, runs[deployment], new Map([...moves[deployment], ...added]));
+      assert.ok(!fits, `rule 4: ${JSON.stringify([...added])} on ${deployment} would close ${index}`);
+    }
   }
+}
+
+/** Whether every requirement of or on a moved package holds after the moves. */
+function holds(input: PlannerInput, runs: Map<number, number>, moved: Map<number, number>): boolean {
+  const after = new Map([...runs, ...moved]);
+  return [...after].every(([pkg, release]) =>
+    input.packages[pkg].releases[release].requires.every((r) => {
+      const there = after.get(r.pkg);
+      return (!moved.has(pkg) && !moved.has(r.pkg)) || (there !== undefined && r.from <= there && there < r.until);
+    }),
+  );
+}
+
+/** Every set of upgrades of packages that have none yet. */
+function everySet(input: PlannerInput, runs: Map<number, number>, moved: Map<number, number>): Map<number, number>[] {
+  let sets = [new Map<number, number>()];
+  for (const [pkg, current] of runs) {
+    if (moved.has(pkg)) continue;
+    const newer = input.packages[pkg].releases.flatMap(({ yanked }, r) => (r > current && !yanked ? [r] : []));
+    sets = sets.flatMap((set) => [set, ...newer.map((r) => new Map([...set, [pkg, r]]))]);
+  }
+  return sets;
 }
 
 function randomFleet(pick: (n: number) => number): PlannerInput {
@@ -172,8 +204,17 @@ function randomFleet(pick: (n: number) => number): PlannerInput {
       ecosystem,
       name: `p${p}`,
       sharesSlot: ecosystem !== 'plain',
-      releases: Array.from({ length: 1 + pick(5) }, (_, r) => ({ version: `1.${r}.0`, day: 0, yanked: pick(4) === 0 })),
+      releases: Array.from({ length: 1 + pick(5) }, (_, r) => ({ version: `1.${r}.0`, day: 0, yanked: pick(4) === 0, requires: [] as Requirement[] })),
     };
+  });
+  packages.forEach(({ releases }, pkg) => {
+    for (const release of releases) {
+      for (let other = 0; other < packages.length; other++) {
+        if (other === pkg || pick(3)) continue;
+        const from = pick(packages[other].releases.length);
+        release.requires.push({ pkg: other, from, until: from + 1 + pick(4) });
+      }
+    }
   });
   const day = 7 + pick(7);
   const deployments = Array.from({ length: 6 }, (_, d) => ({
@@ -196,7 +237,7 @@ function randomFleet(pick: (n: number) => number): PlannerInput {
   return { day, slots: pick(8), packages, deployments, advisories, exposures, history: [] };
 }
 
-test('plans keep rules 3 and 4 on random fleets, and every upgrade closes an exposure', () => {
+test('plans keep rules 3 and 4 on random fleets', () => {
   let seed = 42;
   const pick = (n: number) => (seed = (seed * 48271) % 2147483647) % n;
   for (let round = 0; round < 1000; round++) {
@@ -205,10 +246,6 @@ test('plans keep rules 3 and 4 on random fleets, and every upgrade closes an exp
       const upgrades = choose(input);
       checkRules(input, upgrades);
       assert.deepEqual(choose(input), upgrades);
-      for (const u of upgrades) {
-        const current = input.deployments[u.deployment].runs.find((r) => r.pkg === u.pkg)!.release;
-        assert.ok(input.advisories.some((a) => a.pkg === u.pkg && a.covers[current] && !a.covers[u.release]));
-      }
     }
   }
 });
@@ -236,7 +273,7 @@ test('baseline shares slots and passes over an exposure whose version no longer 
 test('the wait for a named fix runs from publication to the first release outside the range', () => {
   const input = fleet();
   input.day = 20;
-  input.packages[0].releases = ['1.0.0', '1.1.0', '1.2.0'].map((version, i) => ({ version, day: [0, 4, 9][i], yanked: false }));
+  input.packages[0].releases = ['1.0.0', '1.1.0', '1.2.0'].map((version, i) => ({ version, day: [0, 4, 9][i], yanked: false, requires: [] }));
   const fixedIn = (fixed: string | null, publishedDay: number) => {
     const covers = input.packages[0].releases.map(({ version }) => fixed === null || version < fixed);
     input.advisories = [{ ...advisory('A1', covers, 50), ranges: [{ introduced: null, fixed }], publishedDay }];
@@ -258,7 +295,7 @@ test('estimates start from round values and follow what the feed shows', () => {
 
   const input = fleet();
   input.day = 60;
-  input.packages[0].releases = Array.from({ length: 41 }, (_, i) => ({ version: `1.${i}.0`, day: i, yanked: false }));
+  input.packages[0].releases = Array.from({ length: 41 }, (_, i) => ({ version: `1.${i}.0`, day: i, yanked: false, requires: [] }));
   input.advisories = Array.from({ length: 38 }, (_, i) => ({
     ...advisory(`A${i}`, input.packages[0].releases.map((_, r) => r < i + 2), 50),
     ranges: [{ introduced: null, fixed: `1.${i + 2}.0` }],
@@ -272,4 +309,49 @@ test('estimates start from round values and follow what the feed shows', () => {
 
   for (const a of input.advisories.slice(19)) a.exploitedDay = null;
   assert.ok(feedRecord(input).exploitDelay > 10, 'exploits still to come count as waiting');
+});
+
+/** The example of "Plans": both clients must move to let libz move. */
+function clients(): PlannerInput {
+  const release = (version: string, requires: Requirement[] = []) => ({ version, day: 0, yanked: false, requires });
+  const base = fleet();
+  return {
+    ...base,
+    slots: 3,
+    packages: [
+      { ecosystem: 'plain', name: 'api', sharesSlot: false, releases: [
+        release('1.0.0', [{ pkg: 1, from: 0, until: 1 }]), release('2.0.0', [{ pkg: 1, from: 1, until: 3 }]),
+      ] },
+      { ecosystem: 'plain', name: 'libz', sharesSlot: false, releases: [release('1.0.0'), release('1.1.0'), release('2.0.0')] },
+      { ecosystem: 'plain', name: 'worker', sharesSlot: false, releases: [
+        release('1.0.0', [{ pkg: 1, from: 0, until: 1 }]), release('2.0.0', [{ pkg: 1, from: 1, until: 2 }]),
+      ] },
+    ],
+    deployments: [{ ...base.deployments[0], runs: [0, 1, 2].map((pkg) => ({ pkg, release: 0 })) }],
+    advisories: [{ ...advisory('A1', [true, false, false], 50), pkg: 1 }],
+    exposures: [{ deployment: 0, advisory: 0, openedDay: 0, fixBy: 90 }],
+  };
+}
+
+for (const choose of [baselinePlan, policyPlan]) {
+  test(`${choose.name} moves a package together with those that hold it back`, () => {
+    const input = clients();
+    const set = choose(input).sort((a, b) => a.pkg - b.pkg);
+    assert.deepEqual(set, [[0, 1], [1, 1], [2, 1]].map(([pkg, release]) => ({ deployment: 0, pkg, release })));
+    input.slots = 2;
+    assert.deepEqual(choose(input), []);
+  });
+}
+
+test('baseline adds a set only when no single upgrade is left, and walks again after it', () => {
+  const input = clients();
+  input.slots = 4;
+  input.packages.push({ ...input.packages[1], name: 'other' });
+  input.deployments[0].runs.push({ pkg: 3, release: 0 });
+  input.advisories.push({ ...advisory('A2', [true, false, false], 10), pkg: 3 });
+  input.exposures.push({ deployment: 0, advisory: 1, openedDay: 0, fixBy: 90 });
+  assert.deepEqual(baselinePlan(input)[0], { deployment: 0, pkg: 3, release: 1 });
+  assert.equal(baselinePlan(input).length, 4);
+  input.slots = 3;
+  assert.deepEqual(baselinePlan(input), [{ deployment: 0, pkg: 3, release: 1 }]);
 });

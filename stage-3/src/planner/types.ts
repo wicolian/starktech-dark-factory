@@ -1,6 +1,16 @@
 import type { Ecosystem, Range } from '../versions/index.ts';
 
 /**
+ * A release works with the releases `from <= i < until` of package `pkg`: those inside a range are
+ * neighbours in version order. `pkg` is -1 for a package without a release, which nothing can run.
+ */
+export interface Requirement {
+  pkg: number;
+  from: number;
+  until: number;
+}
+
+/**
  * Everything a plan may depend on, as of the moment it is asked for.
  * Packages, deployments, advisories and releases are referred to by their index.
  */
@@ -15,7 +25,7 @@ export interface PlannerInput {
     ecosystem: Ecosystem;
     name: string;
     sharesSlot: boolean;
-    releases: { version: string; day: number; yanked: boolean }[];
+    releases: { version: string; day: number; yanked: boolean; requires: Requirement[] }[];
   }[];
   /** In id order. `runs[].release` indexes the package's releases. */
   deployments: {
