@@ -65,7 +65,7 @@ test('policy closes every exposure of a package with one upgrade when a version 
 
 test('policy fills the slots while an upgrade would close something, even at a net loss', () => {
   const input = fleet();
-  input.exposures = [{ deployment: 1, advisory: 0, openedDay: 0, fixBy: 90 }];
+  input.exposures = [0, 1].map((deployment) => ({ deployment, advisory: 0, openedDay: 0, fixBy: 90 }));
   input.advisories[0].covers = [true, false, false];
   input.advisories[1].covers = [false, true, true];
   assert.equal(policyPlan(input).length, 2);
@@ -105,6 +105,32 @@ test('policy lets an upgrade wait when a named fix is about to be released', () 
   assert.equal(policyPlan(input)[0].deployment, 1);
   awaited.ranges = [{ introduced: '1.0.0', fixed: null as unknown as string }];
   assert.equal(policyPlan(input)[0].deployment, 0);
+});
+
+test('policy lets every deployment that gains join an upgrade that shares its slot', () => {
+  const input = fleet();
+  input.packages[0].sharesSlot = true;
+  input.slots = 1;
+  input.advisories = [advisory('A1', [true, false, false], 50), advisory('A2', [false, true, false], 20)];
+  input.exposures = [{ deployment: 0, advisory: 0, openedDay: 0, fixBy: 90 }];
+  input.deployments.push(
+    { id: 'd3', criticality: 1, windows: [0], runs: [{ pkg: 0, release: 1 }], freezes: [] },
+    { id: 'd4', criticality: 1, windows: [0], runs: [{ pkg: 0, release: 2 }], freezes: [] },
+    { id: 'd5', criticality: 5, windows: [0], runs: [{ pkg: 0, release: 1 }], freezes: [{ from: 7, until: 7 }] },
+  );
+  assert.deepEqual(policyPlan(input), [0, 1, 2].map((deployment) => ({ deployment, pkg: 0, release: 2 })));
+  input.packages[0].releases[2].yanked = true;
+  assert.deepEqual(policyPlan(input), [0, 1].map((deployment) => ({ deployment, pkg: 0, release: 1 })));
+});
+
+test('policy gives a scarce slot to the deployment that is about to be frozen', () => {
+  const input = fleet();
+  input.advisories = [advisory('A1', [true, true, false], 50)];
+  input.exposures = [0, 1].map((deployment) => ({ deployment, advisory: 0, openedDay: 0, fixBy: 90 }));
+  for (const deployment of input.deployments) deployment.windows = [0, 1, 2, 3, 4, 5, 6];
+  input.deployments[1].freezes = [{ from: 8, until: 20 }];
+  input.slots = 1;
+  assert.deepEqual(policyPlan(input), [{ deployment: 1, pkg: 0, release: 2 }]);
 });
 
 /** Throws when a plan breaks rule 3 or 4, with slots counted as in "Plans" of stage 2. */
@@ -167,7 +193,7 @@ test('plans keep rules 3 and 4 on random fleets', () => {
   const pick = (n: number) => (seed = (seed * 48271) % 2147483647) % n;
   for (let round = 0; round < 1000; round++) {
     const input = randomFleet(pick);
-    for (const choose of [baselinePlan]) {
+    for (const choose of [baselinePlan, policyPlan]) {
       const upgrades = choose(input);
       checkRules(input, upgrades);
       assert.deepEqual(choose(input), upgrades);
