@@ -29,24 +29,30 @@ export function newFolder(): string {
   return mkdtempSync(join(tmpdir(), 'exposure-'));
 }
 
-/** Speaks to one running service; every POST gets a key of its own unless it is given one. */
+let keysGiven = 0;
+
+/** Speaks to one running service; every POST gets a new key, also across clients, unless it is given one. */
 export class Client {
   #base: string;
-  #keys = 0;
 
   constructor(base: string) {
     this.#base = base;
   }
 
   async call(method: string, path: string, token?: string, body?: unknown, key?: string | null): Promise<Got> {
+    const { status, text } = await this.raw(method, path, token, body, key);
+    return { status, body: text === '' ? null : JSON.parse(text) };
+  }
+
+  /** The answer with its exact text. */
+  async raw(method: string, path: string, token?: string, body?: unknown, key?: string | null) {
     const headers: Record<string, string> = {};
     if (token !== undefined) headers.Authorization = `Bearer ${token}`;
-    const sentKey = key === undefined ? `auto-${process.pid}-${++this.#keys}` : key;
+    const sentKey = key === undefined ? `auto-${process.pid}-${++keysGiven}` : key;
     if (method === 'POST' && sentKey !== null) headers['Idempotency-Key'] = sentKey;
     const text = typeof body === 'string' || body === undefined ? body : JSON.stringify(body);
     const answer = await fetch(this.#base + path, { method, headers, body: text });
-    const got = await answer.text();
-    return { status: answer.status, body: got === '' ? null : JSON.parse(got) };
+    return { status: answer.status, text: await answer.text() };
   }
 
   get(path: string, token = 'ops'): Promise<Got> {
