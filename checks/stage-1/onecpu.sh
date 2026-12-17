@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Full-volume latency on one CPU with the client inside the docker network, so that the host's
 # port mapping and its supply of client ports cannot add delays of their own.
-# Usage: onecpu.sh <stage-dir> <data-dir from volume.py gen> <out-dir>
+# Usage: [LOAD_ARGS=--past] onecpu.sh <stage-dir> <data-dir from volume.py gen> <out-dir>
 set -uo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd); ROOT=$(cd "$HERE/../.." && pwd)
 STAGE=$(cd "$1" && pwd); DATA=$(cd "$2" && pwd); mkdir -p "$3"; OUT=$(cd "$3" && pwd)
@@ -16,7 +16,7 @@ py /r/factory/checks/probe.py wait $B --path /health || FAIL=1
 py /r/factory/checks/probe.py replay $B /d/writes.jsonl --out /o/replay.json || FAIL=1
 python3 "$ROOT/factory/checks/replay_latency.py" "$OUT/replay.json" || FAIL=1
 python3 "$ROOT/factory/checks/replay_latency.py" "$OUT/replay.json" --path /plans | tail -1
-py /r/checks/stage-1/volume.py load $B || FAIL=1
+py /r/checks/stage-1/volume.py load $B ${LOAD_ARGS:-} || FAIL=1
 py /r/factory/checks/probe.py transport $B --path /health
 docker stats --no-stream --format 'memory {{.MemUsage}}' "$ID"
 [ "$(docker inspect -f '{{.State.Running}} {{.State.OOMKilled}}' "$ID")" = "true false" ] || FAIL=1
