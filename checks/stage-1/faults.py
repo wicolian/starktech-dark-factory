@@ -1,0 +1,75 @@
+#!/usr/bin/env python3
+"""Test the probes: plant one fault at a time in a scratch copy of stage-1 and expect the probes to fail.
+
+  faults.py STAGE_DIR SCRATCH_DIR --port 20202 [--only N,N]
+
+Runs the copy directly with node; a fault named DOCKER runs in a container, for the hard-stop probes. A fault whose text is no longer in the source is
+reported as "stale" and counts as missed. Exit 1 unless every fault is caught.
+"""
+import argparse, os, shutil, subprocess, sys, time, urllib.request
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+FAULTS = [  # name, file, old, new, probes that must notice
+    ("overdue on fix_by itself", "state.ts", "overdue: this.day > fixBy", "overdue: this.day >= fixBy", "lifecycle,fuzz"),
+    ("summary overdue off by one", "state.ts", "if (day > fixBy) {", "if (day >= fixBy) {", "lifecycle,fuzz"),
+    ("severity 90 gets 30 days", "state.ts", "severity >= 90", "severity > 90", "lifecycle,fuzz"),
+    ("has_more off by one", "state.ts", "if (exposures.length === limit) return { exposures, has_more: true };\n        exposures.push(this.#exposureView(candidate, list[i]));",
+     "exposures.push(this.#exposureView(candidate, list[i]));\n        if (exposures.length === limit) return { exposures, has_more: true };", "paging"),
+    ("exposure reopened by every scan", "state.ts", "open.get(advisory) ?? openExposure", "openExposure", "lifecycle,fuzz"),
+    ("new release does not update covers", "state.ts", "for (const advisory of pkg.advisories) advisory.covers.splice(at, 0, inRanges(version, advisory.ranges));", "", "fuzz,plan_fleets"),
+    ("advisory published before its package is lost", "state.ts", "releases: [], positions: new Map(), advisories }", "releases: [], positions: new Map(), advisories: [] }", "fuzz"),
+    ("duplicate package in a scan accepted", "wire.ts", "unique(packages.map((p) => p.package), 'packages');", "", "validation"),
+    ("token uniqueness not checked at reset", "wire.ts", "unique([...teams.map((t) => t.token), body.feed_token, body.scanner_token, body.ops_token], 'tokens');", "", "reset_validation"),
+    ("equal range ends accepted", "wire.ts", "compareVersions(introduced, fixed) >= 0", "compareVersions(introduced, fixed) > 0", "validation"),
+    ("versions compare as text", "version.ts", "return x[0] - y[0] || x[1] - y[1] || x[2] - y[2];", "return a < b ? -1 : 1;", "lifecycle,fuzz"),
+    ("refusal not stored", "service.ts", "this.#state.answers.store(attempt.caller, attempt.key, attempt.signature, answer);", "", "retries"),
+    ("stale_time before the repeated key", "http.ts", "return service.repeated(attempt) ?? service.write(attempt, name, id, body);",
+     "if (body.day < service.fleet.day) throw new ApiError(409, 'stale_time', 'x');\n    return service.repeated(attempt) ?? service.write(attempt, name, id, body);", "order,retries"),
+    ("old token still works", "auth.ts", "if (old !== undefined) this.#holders.set(old, null);", "", "tokens"),
+    ("held tokens forgotten", "auth.ts", "if (old !== undefined) this.#holders.set(old, null);", "if (old !== undefined) this.#holders.delete(old);", "tokens"),
+    ("import digest not checked", "transfer.ts", "if (hash.digest('hex') !== digest) throw foreign();", "", "transfer"),
+    ("plan forgets the window", "planner/policy.ts", "if (!deployment.windows.includes(input.day % 7)) return;", "", "plans,plan_fleets"),
+    ("plan one over slots", "planner/policy.ts", "slice(0, input.slots)", "slice(0, input.slots + 1)", "plans,plan_fleets"),
+    ("DOCKER refusal kept in memory only", "service.ts", "this.#record(['refused', attempt, answer.status, answer.body]);", "", "restart"),
+    ("DOCKER record written after the answer", "journal.ts", "      writeAll(this.#fd, bytes, this.#size);", "      const at = this.#size;\n      setTimeout(() => writeAll(this.#fd, bytes, at), 20);", "kill_under_writes"),
+    ("DOCKER new generation written in place", "journal.ts", "const temporary = `${path}.tmp`;", "const temporary = path;", "kill_during_import"),
+    ("plan day refusal raises the day", "service.ts", "const change = prepare(state, name, id, body);", "state.fleet.accept(body.day);\n    const change = prepare(state, name, id, body);", "day_rises"),
+]
+
+
+def main():
+    ap = argparse.ArgumentParser(); ap.add_argument("stage"); ap.add_argument("scratch"); ap.add_argument("--port", type=int, default=20202); ap.add_argument("--only")
+    a = ap.parse_args(); caught, missed = 0, []
+    pick = [int(x) for x in a.only.split(",")] if a.only else range(len(FAULTS))
+    stamp = f"{os.getpid()}"
+    for i in pick:
+        name, file, old, new, probes = FAULTS[i]
+        root = os.path.join(a.scratch, f"fault-{stamp}-{i}"); shutil.copytree(a.stage, root)
+        path = os.path.join(root, "src", file); text = open(path).read()
+        if old not in text: missed.append(f"{i} {name} (stale)"); print(f"STALE  {i} {name}"); continue
+        open(path, "w").write(text.replace(old, new, 1))
+        if name.startswith("DOCKER"):
+            tag = f"e9-judge-fault-{stamp}-{i}"
+            subprocess.run(["docker", "build", "-q", "-t", tag, root], check=True, capture_output=True)
+            subprocess.run(["docker", "run", "-d", "--name", tag, "-e", "PORT=8080", "-p", f"127.0.0.1:{a.port}:8080", tag], check=True, capture_output=True)
+            stop = lambda: [subprocess.run(["docker", *x, "-f", tag], capture_output=True) for x in (["rm"], ["rmi"])]
+            more = ["--container", tag]
+        else:
+            svc = subprocess.Popen(["node", "src/server.ts"], cwd=root, env=dict(os.environ, PORT=str(a.port), DATA_DIR=os.path.join(root, "state")), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            stop = lambda: (svc.terminate(), svc.wait())
+            more = []
+        try:
+            for _ in range(100):
+                try: urllib.request.urlopen(f"http://127.0.0.1:{a.port}/health", timeout=1); break
+                except OSError: time.sleep(.05)
+            r = subprocess.run([sys.executable, os.path.join(HERE, "probes.py"), f"http://127.0.0.1:{a.port}", "--only", probes, *more], capture_output=True, text=True)
+        finally:
+            stop()
+        if r.returncode: caught += 1; print(f"CAUGHT {i} {name}: {[x for x in r.stdout.splitlines() if x.startswith('FAIL')]}"[:220])
+        else: missed.append(f"{i} {name}"); print(f"MISSED {i} {name}")
+    print(f"FAULTS planted {len(pick)} caught {caught} missed {missed}")
+    return 1 if missed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

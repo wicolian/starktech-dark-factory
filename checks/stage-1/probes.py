@@ -717,7 +717,7 @@ def kill_under_writes():
 @probe("2 a hard kill during a reset or an import leaves the old or the new state, never a mix", container=True)
 def kill_during_import():
     retry_set(); new, doc = snapshot(), export()
-    base_state(); old = snapshot()
+    base_state(); old = snapshot(); seen = [0, 0]
     for n in range(ARGS.kills * 2):
         base_state(); got = []
         def go():
@@ -725,8 +725,10 @@ def kill_during_import():
             except (OSError, http.client.HTTPException): got.append(None)
         t = threading.Thread(target=go); t.start(); time.sleep(random.Random(n).random() * .02); docker("kill", "-s", "KILL", ARGS.container); t.join(); docker("start", ARGS.container); wait_up()
         now = snapshot()
+        seen[j(now) == j(new)] += 1
         if got[0] == 204: eq(now, new, "section 2: the import was answered 204")
         elif j(now) not in (j(old), j(new)): raise Fail(f"section 2: a mix of two states after a kill during an import: {j(now)[:600]}")
+    print(f"      old state kept {seen[0]} times, new state {seen[1]} times")
 
 
 @probe("all: the fuzz with hard kills in between", container=True)
