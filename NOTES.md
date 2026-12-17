@@ -292,8 +292,14 @@ In the quarter's own draw each looked like a clear gain. Over 16 other draws non
 Random allowed sets on the same day moved the loss just as far: −0.81, −1.79 and −1.80 M on day 60, +1.82, −3.19 and +1.16 M on
 day 25. One changed upgrade shifts which later ones fail. So two planners are compared over several draws, never over one.
 
-**Left to win:** a cheaper search for sets of 6 to 10 upgrades, for example one that follows the requirements outward from the
-package to fix instead of trying combinations by size.
+**Left to win:**
+- A cheaper search for sets of 6 to 10 upgrades, for example one that follows the requirements outward from the package to fix
+  instead of trying combinations by size.
+- What the planner believes of upgrades without an answer (9a85dd9) is mostly a little too low: in made-up histories where teams
+  also deploy on their own it expects 61 to be done where 79 are. It then asks again for a few that are done. When ever newer
+  releases follow each other, a scan cannot tell whether the older plan worked too.
+- If every team stops at once, the planner cannot tell that from a silent scanner. It then takes their upgrades for done for up to two weeks and
+  asks for others first. Accepted by the lead.
 
 ## How much loss is left to win: stage 3 (builder)
 

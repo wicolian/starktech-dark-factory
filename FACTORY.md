@@ -134,6 +134,14 @@ becomes a check and a line in `LEARNING.md`.
   built on it. Over 97 paired runs the gain was 0.26 points, and the limits stayed. Since then, two versions are compared over
   several draws of luck, with an error bar.
 
+- **Two faults in what the decision logic learns.** In stage 4 the tests passed, the score was good and the judge's review had
+  found nothing. A second seat then read the code with one question, "does it learn the truth?", and made up histories in which
+  the truth is known. With half of the upgrades failing, the logic believed that more than nine in ten had worked. It also took a
+  silent scanner for teams that had stopped. The judge turned the idea into a check with its own histories, and both are fixed.
+- **A fix with a fault of its own.** The change that the reviewer proposed for this crashed the service on very late days: it made a
+  list with one entry for every day since day 0. The reviewer and the judge each found it on the branch, within minutes and
+  before the merge. A proposed fix needs the same checks as any other change, the extreme inputs included.
+
 ## Design choices and what they cost
 
 | Choice | Why | Cost |
