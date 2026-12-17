@@ -34,6 +34,9 @@ export function groupPackages(input: PlannerInput): Groups {
     }
   });
 
+  // A requirement on a package without releases ties it to none, but its release must not be taken unchecked.
+  const isTied = input.packages.map(({ releases }, pkg) => tied[pkg].size > 0 || releases.some(({ requires }) => requires.length > 0));
+
   // To the search each group is a deployment that runs nothing else.
   const groups: PlannerInput = { ...input, deployments: [] };
   const indexOf = new Map<string, number>();
@@ -77,7 +80,7 @@ export function groupPackages(input: PlannerInput): Groups {
   };
 
   return {
-    isTied: (pkg) => tied[pkg].size > 0,
+    isTied: (pkg) => isTied[pkg],
     setsWith(runs, pkg, release) {
       const group = groupOf(runs, pkg);
       const key = pkg * 1e6 + release;

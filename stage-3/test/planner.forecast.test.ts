@@ -205,3 +205,12 @@ test('packages that are tied together tightly do not hold up the planner', () =>
   candidatesOf(input);
   assert.ok(performance.now() - start < 1500, `${performance.now() - start} ms`);
 });
+
+test('a release that requires a package without releases is no candidate, an older fix is', () => {
+  const input = fleet([1]);
+  const [libz] = input.packages;
+  const ghost = [{ pkg: -1, from: 0, until: 0, capped: false }];
+  libz.releases.push({ version: '1.2.0', day: 0, yanked: false, requires: ghost });
+  input.advisories = [advisory('A1', { covers: [true, false, false] })];
+  assert.deepEqual(candidatesOf(input).map(({ releases }) => [...releases]), [[[0, 1]]]);
+});
