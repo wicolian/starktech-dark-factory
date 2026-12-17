@@ -14,7 +14,10 @@ import type { PlannerInput } from './types.ts';
 export type Moves = ReadonlyMap<number, number>;
 
 export interface Query {
-  /** Must not change between queries: what is worked out for a deployment is kept with it. */
+  /**
+   * Must not change between queries, which have to belong to one plan that only grows: what is
+   * worked out for a deployment is kept with it.
+   */
   input: PlannerInput;
   deployment: number;
   /** The deployment's upgrades already in the plan. They stay as they are. */
@@ -25,11 +28,8 @@ export interface Query {
   /** How many more slots the set may take, and whether an upgrade takes one that is not in the plan yet. */
   free: number;
   newSlot(pkg: number, release: number): boolean;
-  /**
-   * The work the search may still do: every state it looks at counts the releases of the packages that run.
-   * It counts down, and at zero the search ends early. No limit without it.
-   */
-  steps?: { left: number };
+  /** The work `joiningSets` may still do. At zero it ends early. No limit without it. */
+  steps?: Steps;
 }
 
 /** Whether every requirement of and on the moved packages holds after the moves. */
@@ -56,7 +56,7 @@ export function allowed({ packages, deployments }: PlannerInput, deployment: num
 const runsOf = new WeakMap<PlannerInput['deployments'][number]['runs'], Map<number, number>>();
 const requiringOf = new WeakMap<PlannerInput['packages'], number[][]>();
 
-function kept<K extends WeakKey, V>(known: WeakMap<K, V>, key: K, make: () => V): V {
+function kept<K, V>(known: { get(key: K): V | undefined; set(key: K, value: V): unknown }, key: K, make: () => V): V {
   let value = known.get(key);
   if (value === undefined) known.set(key, (value = make()));
   return value;
@@ -71,10 +71,19 @@ function requiringPackages(packages: PlannerInput['packages']): number[][] {
   return requiring.map((others) => [...others]);
 }
 
-/** One of the first `joiningSets`: fewest upgrades, then the earliest target. Null when no set may join. */
+/**
+ * One of the first `joiningSets`: fewest upgrades, then the earliest target. Null when no set may
+ * join. When the fewest take too long to find, it is any set that may join.
+ */
 export function joiningSet(query: Query): Moves | null {
-  for (const set of search(query, true)) return set;
-  return null;
+  if (knownNone(query)) return null;
+  const { fewest } = keptFor(query.input).steps;
+  const steps = { left: Math.min(FEWEST_STEPS, fewest.left) };
+  const before = steps.left;
+  let found: Moves | null = null;
+  for (found of search(query, true, steps)) break;
+  fewest.left -= before - steps.left;
+  return found ?? (steps.left > 0 ? null : anySet(query));
 }
 
 /**
@@ -83,8 +92,81 @@ export function joiningSet(query: Query): Moves | null {
  * do without.
  */
 export function joiningSets(query: Query): Iterable<Moves> {
-  return search(query, false);
+  return search(query, false, query.steps ?? { left: Infinity });
 }
+
+/**
+ * A set of upgrades that may join the plan, of any size, or null when there is none. It is much
+ * quicker than the search for the fewest: packages that do not bear on each other are solved apart,
+ * so a group without an answer fails once, and not once for every way to solve the others.
+ */
+export function anySet(query: Query): Moves | null {
+  const { input, deployment, planned, pkg, targets, free } = query;
+  const { any: steps } = keptFor(input).steps;
+  const fleet = fleetOf(input, deployment);
+  const start = afterPlanned(fleet, planned);
+  const wanted = fleet.indexOf.get(pkg);
+  if (!start || wanted === undefined || planned.has(pkg)) return null;
+  const solver = { fleet, start, costOf: slotCosts(query, fleet, start), steps };
+  const everyPackage = fleet.packages.map((_, p) => p);
+
+  const question = questionOf(query);
+  let answer = fleet.answers.get(question);
+  if (answer === undefined) {
+    if (steps.left <= 0) return null;
+    const possible = onlyTargets(fleet, start.possible, wanted, targets);
+    answer = possible && solve(solver, possible, everyPackage, Infinity, true);
+    if (!answer && steps.left <= 0) return null; // cut short, so not known
+    fleet.answers.set(question, answer);
+  }
+  if (answer && slotsFor(answer, solver.costOf) > free) {
+    const left = tightFor(fleet, planned, free) ?? start.possible.slice();
+    fleet.tight = { planned: textOf(planned), free, possible: left };
+    const possible = onlyTargets(fleet, left, wanted, targets);
+    answer = possible && solve(solver, possible, everyPackage, free, true);
+    if (!answer && steps.left > 0) {
+      // No set has one of these releases, whichever package the next question is about.
+      const { offset, current } = fleet.packages[wanted];
+      for (const release of targets) if (release > current) drop(left, offset, release);
+      narrow(fleet, left, [wanted]);
+    }
+  }
+  return answer && new Map([...answer].map(([p, release]) => [fleet.packages[p].pkg, release]));
+}
+
+const textOf = (moves: Moves) => [...moves].join(' ');
+const questionOf = ({ planned, pkg, targets }: Query) => `${textOf(planned)}|${pkg}|${targets.join(' ')}`;
+
+/**
+ * What an earlier question with as many free slots or more has left. It still holds: a slot that
+ * the plan took elsewhere since then saves a set one slot at most, and is one less to take.
+ */
+function tightFor({ tight }: Fleet, planned: Moves, free: number): Int32Array | null {
+  return tight && tight.free >= free && tight.planned === textOf(planned) ? tight.possible : null;
+}
+
+/** Whether an earlier question showed that there is no set. */
+function knownNone(query: Query): boolean {
+  const { input, deployment, planned, pkg, targets, free } = query;
+  const fleet = fleetOf(input, deployment);
+  const wanted = fleet.indexOf.get(pkg);
+  if (wanted === undefined || fleet.answers.get(questionOf(query)) === null) return true;
+  const left = tightFor(fleet, planned, free);
+  return left !== null && !targets.some((release) => has(left, fleet.packages[wanted].offset, release));
+}
+
+// The work of a plan is bounded by counts of steps, for each input. So no input can hold the service,
+// and a plan depends on nothing but its input.
+
+/** It counts down. A search takes as many for each state it looks at as the running packages have releases. */
+interface Steps {
+  left: number;
+}
+
+/** For one question to `joiningSet`. Beyond it any set will do. */
+const FEWEST_STEPS = 30_000;
+/** For all questions of a plan: the searches for the fewest, and for any set. */
+const PLAN_STEPS = { fewest: 300_000, any: 3_600_000 };
 
 // Releases that go together. A set of releases of one package is a run of 32-bit words; bit `r` of
 // the run stands for release `r`.
@@ -144,8 +226,12 @@ interface Fleet {
   indexOf: Map<number, number>;
   /** Every newer release that is not yanked and requires only packages that run, and staying. */
   possible: Int32Array;
-  /** The start of the last query: what is left beside the moves already planned. */
-  last: { planned: [number, number][]; node: Node | null } | null;
+  /** What is left beside the moves already planned, by those moves. */
+  starts: Map<string, Node | null>;
+  /** What `anySet` found without a slot limit, by question. */
+  answers: Map<string, Choice | null>;
+  /** The releases that a set may still have within the slots of the last question, and those slots. */
+  tight: { planned: string; free: number; possible: Int32Array } | null;
 }
 
 /** A state of the search: the releases left to each package. `decided` ones move for certain, to the one left. */
@@ -154,12 +240,34 @@ interface Node {
   decided: Uint8Array;
 }
 
-const known = new WeakMap<PlannerInput, { fits: Map<number, Fits>[]; fleets: Fleet[] }>();
+interface Kept {
+  fits: Map<number, Fits>[];
+  /** By deployment. Those that run the same releases have one in common, found in `byRuns`. */
+  fleets: Fleet[];
+  byRuns: Map<string, Fleet>;
+  steps: Record<keyof typeof PLAN_STEPS, Steps>;
+}
+
+const keptOf = new WeakMap<PlannerInput, Kept>();
+
+const keptFor = (input: PlannerInput): Kept =>
+  kept(keptOf, input, () => ({
+    fits: fitsOf(input),
+    fleets: [],
+    byRuns: new Map(),
+    steps: { fewest: { left: PLAN_STEPS.fewest }, any: { left: PLAN_STEPS.any } },
+  }));
 
 function fleetOf(input: PlannerInput, deployment: number): Fleet {
-  let kept = known.get(input);
-  if (!kept) known.set(input, (kept = { fits: fitsOf(input), fleets: [] }));
-  return (kept.fleets[deployment] ??= buildFleet(input, deployment, kept.fits));
+  const { fits, fleets, byRuns } = keptFor(input);
+  let fleet = fleets[deployment];
+  if (!fleet) {
+    const runs = input.deployments[deployment].runs.map(({ pkg, release }) => `${pkg}/${release}`).join(' ');
+    fleet = byRuns.get(runs) ?? buildFleet(input, deployment, fits);
+    byRuns.set(runs, fleet);
+    fleets[deployment] = fleet;
+  }
+  return fleet;
 }
 
 function buildFleet(input: PlannerInput, deployment: number, fits: Map<number, Fits>[]): Fleet {
@@ -185,22 +293,35 @@ function buildFleet(input: PlannerInput, deployment: number, fits: Map<number, F
       if (!yanked && requires.every((r) => indexOf.has(r.pkg))) add(possible, offset, release);
     }
   }
-  return { packages, releases: packages.reduce((sum, { releases }) => sum + releases, 0), indexOf, possible, last: null };
+  return {
+    packages,
+    releases: packages.reduce((sum, { releases }) => sum + releases, 0),
+    indexOf,
+    possible,
+    starts: new Map(),
+    answers: new Map(),
+    tight: null,
+  };
 }
 
-/** What is left once the planned moves are certain, or null when those break a requirement already. */
+/**
+ * What is left once the planned moves are certain, or null when those break a requirement already.
+ * A plan grows by a set at a time, so each state is worked out from the one before it.
+ */
 function afterPlanned(fleet: Fleet, planned: Moves): Node | null {
-  const { last, packages } = fleet;
-  if (last && last.planned.length === planned.size && last.planned.every(([pkg, r]) => planned.get(pkg) === r)) {
-    return last.node;
-  }
-  let node: Node | null = { possible: fleet.possible.slice(), decided: new Uint8Array(packages.length) };
-  if (!narrow(fleet, node.possible, packages.map((_, p) => p))) node = null;
+  const { starts, packages } = fleet;
+  let text = '';
+  let node = kept(starts, text, () => {
+    const possible = fleet.possible.slice();
+    return narrow(fleet, possible, packages.map((_, p) => p)) ? { possible, decided: new Uint8Array(packages.length) } : null;
+  });
   for (const [pkg, release] of planned) {
-    const p = fleet.indexOf.get(pkg);
-    node &&= p === undefined ? null : moveTo(fleet, node, p, release);
+    const before = node;
+    node = kept(starts, (text += ` ${pkg}/${release}`), () => {
+      const p = fleet.indexOf.get(pkg);
+      return before && p !== undefined ? moveTo(fleet, before, p, release) : null;
+    });
   }
-  fleet.last = { planned: [...planned], node };
   return node;
 }
 
@@ -214,6 +335,10 @@ function add(possible: Int32Array, offset: number, release: number): void {
   possible[offset + (release >> 5)] |= 1 << (release & 31);
 }
 
+function drop(possible: Int32Array, offset: number, release: number): void {
+  possible[offset + (release >> 5)] &= ~(1 << (release & 31));
+}
+
 /** The newer releases left to a package, oldest first. */
 function movesLeft({ current, releases, offset }: Running, possible: Int32Array): number[] {
   const left: number[] = [];
@@ -223,20 +348,29 @@ function movesLeft({ current, releases, offset }: Running, possible: Int32Array)
   return left;
 }
 
-function* search({ input, deployment, planned, pkg, targets, free, newSlot, steps }: Query, onlyFirst: boolean): Iterable<Moves> {
+/** How many slots a release of a package takes, 0 or 1. Planned upgrades have theirs. */
+type SlotCost = (p: number, release: number) => number;
+
+function slotCosts({ newSlot }: Query, { packages }: Fleet, { decided }: Node): SlotCost {
+  const costs = new Map<number, number>();
+  return (p, release) => {
+    if (decided[p]) return 0;
+    const key = release * packages.length + p;
+    let cost = costs.get(key);
+    if (cost === undefined) costs.set(key, (cost = newSlot(packages[p].pkg, release) ? 1 : 0));
+    return cost;
+  };
+}
+
+/** Stops without a further set once the steps are used up. */
+function* search(query: Query, onlyFirst: boolean, steps: Steps): Iterable<Moves> {
+  const { input, deployment, planned, pkg, targets, free } = query;
   const fleet = fleetOf(input, deployment);
   const start = afterPlanned(fleet, planned);
   const wanted = fleet.indexOf.get(pkg);
-  if (!start || wanted === undefined || planned.has(pkg)) return;
+  if (!start || wanted === undefined || planned.has(pkg) || steps.left <= 0) return;
 
-  const costs = new Map<number, number>();
-  const costOf = (p: number, release: number): number => {
-    if (start.decided[p]) return 0;
-    const key = release * fleet.packages.length + p;
-    let cost = costs.get(key);
-    if (cost === undefined) costs.set(key, (cost = newSlot(fleet.packages[p].pkg, release) ? 1 : 0));
-    return cost;
-  };
+  const costOf = slotCosts(query, fleet, start);
   // Without a free slot most releases go at once, before the targets are tried one by one.
   const { current, offset } = fleet.packages[wanted];
   const affordable = targets.filter(
@@ -244,7 +378,9 @@ function* search({ input, deployment, planned, pkg, targets, free, newSlot, step
   );
   const before = { possible: start.possible.slice(), decided: start.decided };
   if (affordable.length === 0 || !settle(fleet, before, free, costOf)) return;
-  const starts = affordable
+  const tried = affordable.filter((release) => has(before.possible, offset, release));
+  steps.left -= Math.max(0, tried.length - 1) * fleet.releases; // the first one counts below
+  const starts = tried
     .map((release) => moveTo(fleet, before, wanted, release))
     .filter((node) => node !== null)
     .reverse(); // the stack gives back the last one first
@@ -255,10 +391,8 @@ function* search({ input, deployment, planned, pkg, targets, free, newSlot, step
     let next = Infinity;
     const stack = [...starts];
     for (let node = stack.pop(); node; node = stack.pop()) {
-      if (steps) {
-        if (steps.left <= 0) return;
-        steps.left -= fleet.releases;
-      }
+      if (steps.left <= 0) return;
+      steps.left -= fleet.releases;
       const needed = settle(fleet, node, free, costOf);
       if (needed === null) continue;
       const { upgrades, undecided } = needed;
@@ -338,7 +472,7 @@ function withoutPointless(
   { possible, decided }: Node,
   p: number,
   moves: number[],
-  costOf: (p: number, release: number) => number,
+  costOf: SlotCost,
 ): number[] {
   const open = packages[p].neighbours.filter(({ to }) => !decided[to]);
   const replaces = (a: number, b: number) =>
@@ -368,7 +502,7 @@ function settle(
   fleet: Fleet,
   { possible, decided }: Node,
   free: number,
-  costOf: (p: number, release: number) => number,
+  costOf: SlotCost,
 ): { upgrades: number; undecided: number } | null {
   const { packages } = fleet;
   for (;;) {
@@ -400,4 +534,121 @@ function settle(
     if (changed.length === 0) return { upgrades, undecided };
     if (!narrow(fleet, possible, changed)) return null;
   }
+}
+
+// Any set
+
+/** A release for each package that moves, by its place in `Fleet.packages`. */
+type Choice = Map<number, number>;
+
+interface Solver {
+  fleet: Fleet;
+  /** Its decided packages are the planned ones. */
+  start: Node;
+  costOf: SlotCost;
+  steps: Steps;
+}
+
+const slotsFor = (choice: Choice, costOf: SlotCost) => [...choice].reduce((sum, [p, release]) => sum + costOf(p, release), 0);
+
+/** What is left when the wanted package has to move to one of the targets. */
+function onlyTargets(fleet: Fleet, left: Int32Array, wanted: number, targets: readonly number[]): Int32Array | null {
+  const { offset, words, current } = fleet.packages[wanted];
+  const possible = left.slice();
+  possible.fill(0, offset, offset + words);
+  for (const release of targets) {
+    if (release > current && has(left, offset, release)) add(possible, offset, release);
+  }
+  return narrow(fleet, possible, [wanted]) ? possible : null;
+}
+
+/**
+ * Releases for those of the `group` that have to move, in at most `free` slots, or null. The first
+ * ones found, or those that take the fewest slots. `possible` is narrowed already.
+ */
+function solve(solver: Solver, possible: Int32Array, group: number[], free: number, first: boolean): Choice | null {
+  const { fleet, start, costOf, steps } = solver;
+  const choice: Choice = new Map();
+  const open: number[] = [];
+  /** The fewest slots each package that has to move may take. */
+  const least = new Map<number, number>();
+  let room = free;
+  for (const p of group) {
+    const running = fleet.packages[p];
+    const stays = has(possible, running.offset, running.current);
+    const left = stays ? [] : movesLeft(running, possible);
+    if (left.length === 1) {
+      if (!start.decided[p]) choice.set(p, left[0]);
+      room -= costOf(p, left[0]);
+      continue;
+    }
+    open.push(p);
+    if (stays) continue;
+    const cost = left.some((release) => costOf(p, release) === 0) ? 0 : 1;
+    least.set(p, cost);
+    room -= cost;
+  }
+  if (room < 0) return null;
+
+  const parts = apart(fleet, possible, open).filter((part) => part.some((p) => least.has(p)));
+  for (const [i, part] of parts.entries()) {
+    const needed = part.reduce((sum, p) => sum + (least.get(p) ?? 0), 0);
+    const any = first && (room === Infinity || i === parts.length - 1);
+    let found: Choice | null = null;
+    let slots = room + needed;
+    // The package with the fewest releases left shows soonest that there is no way.
+    const p = part.filter((q) => least.has(q)).reduce((a, b) => (count(fleet, possible, b) < count(fleet, possible, a) ? b : a));
+    const releases = movesLeft(fleet.packages[p], possible).sort((a, b) => costOf(p, a) - costOf(p, b));
+    for (const release of releases) {
+      if (steps.left <= 0) break;
+      steps.left -= fleet.releases;
+      const next = possible.slice();
+      const { offset, words } = fleet.packages[p];
+      next.fill(0, offset, offset + words);
+      add(next, offset, release);
+      const rest = narrow(fleet, next, [p]) ? solve(solver, next, part, slots, any) : null;
+      if (!rest) continue;
+      found = rest;
+      const taken = slotsFor(rest, costOf);
+      if (any || taken <= needed) break;
+      slots = taken - 1;
+    }
+    if (!found) return null;
+    for (const [q, release] of found) choice.set(q, release);
+    room -= slotsFor(found, costOf) - needed;
+  }
+  return choice;
+}
+
+const count = (fleet: Fleet, possible: Int32Array, p: number) => movesLeft(fleet.packages[p], possible).length;
+
+/** The packages in groups: what is chosen in one leaves every release possible in the others. */
+function apart({ packages }: Fleet, possible: Int32Array, group: number[]): number[][] {
+  const waiting = new Set(group);
+  const parts: number[][] = [];
+  for (const p of waiting) {
+    waiting.delete(p);
+    const part = [p];
+    for (const q of part) { // it grows while it is walked
+      for (const { to, fits } of packages[q].neighbours) {
+        if (!waiting.has(to) || allFit(packages[q], packages[to], fits, possible)) continue;
+        waiting.delete(to);
+        part.push(to);
+      }
+    }
+    parts.push(part);
+  }
+  return parts;
+}
+
+function allFit(a: Running, b: Running, fits: Fits, possible: Int32Array): boolean {
+  for (let release = a.current; release < a.releases; release++) {
+    if (!has(possible, a.offset, release)) continue;
+    for (let w = 0; w < b.words; w++) {
+      let left = possible[b.offset + w];
+      if (release === a.current && w === b.current >> 5) left &= ~(1 << (b.current & 31)); // both stay
+      if (left & ~fits[release * b.words + w]) return false;
+    }
+  }
+  return true;
 }

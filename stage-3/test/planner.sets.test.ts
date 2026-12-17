@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { allowed, joiningSet, joiningSets, type Moves, type Query } from '../src/planner/sets.ts';
+import { allowed, anySet, joiningSet, joiningSets, type Moves, type Query } from '../src/planner/sets.ts';
 import type { PlannerInput, Requirement } from '../src/planner/types.ts';
 
 /** `requires`, per release of a package: other package, first release that fits, first that no longer does. */
@@ -192,6 +192,9 @@ test('finds every smallest set, and only those, on random deployments', () => {
     const first = joiningSet(q);
     assert.equal(first === null, found.length === 0);
     if (first) assert.ok(found.map(text).includes(text(first)) && rank(first) === rank(found[0]));
+    const any = anySet(q);
+    assert.equal(any === null, joining.length === 0, 'anySet finds one exactly when there is one');
+    if (any) assert.ok(joining.some((set) => text(set) === text(any)), text(any));
     if (found.length === 0) seen.none++;
     else if (found[0].size === 1) seen.alone++;
     else seen.together++;

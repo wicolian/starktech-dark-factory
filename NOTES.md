@@ -167,6 +167,24 @@ Mean loss by the first thing that kept the exposure open:
 - Knowing the exploits is worth 1%. Nothing to win there, as in stage 2.
 - No run gives a lower bound for stage 3: the planner that knows the future was only played without requirements.
 
+## The bound on the search for sets (designer)
+
+Every search of a plan counts down steps: each state it looks at costs as many as the running packages have releases
+together. `PLAN_STEPS` and `FEWEST_STEPS` in `sets.ts` bound the questions of a plan, `STEPS` in `groups.ts` the
+candidates. Past the bound for the fewest upgrades, the answer is any set that may join; past the bound for any set, "none found".
+Planner inputs recorded from the judge's probe `tight_sets` of 77fbc6c, on a busy machine:
+
+| Input | Fewest upgrades | Any set | Slowest plan |
+|---|---|---|---|
+| As recorded: 5 or 300 equal deployments, 30 packages that require each other, 12 or 1,000 slots | reached in some | never reached, at most 89% used | 0.2 s |
+| All of them with 300 equal deployments | reached in most | reached by the baseline on one shape with 12 slots | 0.3 s |
+| Six of them with 300 deployments that run different releases, 12, 30 and 1,000 slots: 18 plans for each planner | reached in some | reached in 3 plans of the policy, 5 of the baseline | 0.8 s |
+
+- **Where "any set" is reached, a plan may leave a slot unused although a set exists.** Only made-up fleets did that.
+- The judge's hard fleet (180 plans) and three tuning quarters (540 plans) never reach a bound in `sets.ts`, and every plan
+  is the same as without it. The hard fleet uses at most 31% of the plan's steps for the fewest upgrades.
+- With few slots, `anySet` is exact: compared with every combination on 10,000 small fleets.
+
 ## Challenge to the stage 3 planner (designer)
 
 Two to three deployments, a plain library with its clients, 28 days, nothing hidden: no exploit, release or
