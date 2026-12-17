@@ -28,9 +28,9 @@ function fleet(): PlannerInput {
     ],
     advisories: [advisory('A1', [true, false, true], 50), advisory('A2', [true, true, false], 60)],
     exposures: [
-      { deployment: 0, advisory: 0, openedDay: 0, fixBy: 90 },
-      { deployment: 0, advisory: 1, openedDay: 0, fixBy: 90 },
-      { deployment: 1, advisory: 0, openedDay: 0, fixBy: 90 },
+      { deployment: 0, advisory: 0, openedDay: 0, fixBy: 90, acceptedUntil: null },
+      { deployment: 0, advisory: 1, openedDay: 0, fixBy: 90, acceptedUntil: null },
+      { deployment: 1, advisory: 0, openedDay: 0, fixBy: 90, acceptedUntil: null },
     ],
     history: [],
   };
@@ -72,7 +72,7 @@ test('policy closes every exposure of a package with one upgrade when a version 
 
 test('policy fills the slots while an upgrade would close something, even at a net loss', () => {
   const input = fleet();
-  input.exposures = [0, 1].map((deployment) => ({ deployment, advisory: 0, openedDay: 0, fixBy: 90 }));
+  input.exposures = [0, 1].map((deployment) => ({ deployment, advisory: 0, openedDay: 0, fixBy: 90, acceptedUntil: null }));
   input.advisories[0].covers = [true, false, false];
   input.advisories[1].covers = [false, true, true];
   assert.equal(policyPlan(input).length, 2);
@@ -90,7 +90,7 @@ test('policy keeps to open windows and newer versions', () => {
 test('policy gives a scarce slot to the deployment whose next window is far', () => {
   const input = fleet();
   input.advisories = [advisory('A1', [true, true, false], 50)];
-  input.exposures = [0, 1].map((deployment) => ({ deployment, advisory: 0, openedDay: 0, fixBy: 90 }));
+  input.exposures = [0, 1].map((deployment) => ({ deployment, advisory: 0, openedDay: 0, fixBy: 90, acceptedUntil: null }));
   input.deployments[0].windows = [0, 1, 2, 3, 4, 5, 6];
   input.slots = 1;
   assert.deepEqual(policyPlan(input), [{ deployment: 1, pkg: 0, release: 2 }]);
@@ -106,9 +106,9 @@ test('policy lets an upgrade wait when a named fix is about to be released', () 
   awaited.ranges = [{ introduced: '1.0.0', fixed: '1.2.1' }];
   input.advisories = [advisory('A1', [true, true, false], 68), awaited, { ...advisory('A3', [true, false], 50), pkg: 1 }];
   input.exposures = [
-    { deployment: 0, advisory: 0, openedDay: 0, fixBy: 90 },
-    { deployment: 0, advisory: 1, openedDay: 6, fixBy: 36 },
-    { deployment: 1, advisory: 2, openedDay: 0, fixBy: 90 },
+    { deployment: 0, advisory: 0, openedDay: 0, fixBy: 90, acceptedUntil: null },
+    { deployment: 0, advisory: 1, openedDay: 6, fixBy: 36, acceptedUntil: null },
+    { deployment: 1, advisory: 2, openedDay: 0, fixBy: 90, acceptedUntil: null },
   ];
   assert.equal(policyPlan(input)[0].deployment, 1);
   awaited.ranges = [{ introduced: '1.0.0', fixed: null }];
@@ -120,7 +120,7 @@ test('policy upgrades every deployment with an exposure to close in the slot the
   input.packages[0].sharesSlot = true;
   input.slots = 1;
   input.advisories = [advisory('A1', [true, false, false], 50), advisory('A2', [false, true, false], 20)];
-  input.exposures = [{ deployment: 0, advisory: 0, openedDay: 0, fixBy: 90 }];
+  input.exposures = [{ deployment: 0, advisory: 0, openedDay: 0, fixBy: 90, acceptedUntil: null }];
   input.deployments.push(
     { id: 'd3', criticality: 1, windows: [0], runs: [{ pkg: 0, release: 1 }], freezes: [] },
     { id: 'd4', criticality: 1, windows: [0], runs: [{ pkg: 0, release: 2 }], freezes: [] },
@@ -134,7 +134,7 @@ test('policy upgrades every deployment with an exposure to close in the slot the
 test('policy gives a scarce slot to the deployment that is about to be frozen', () => {
   const input = fleet();
   input.advisories = [advisory('A1', [true, true, false], 50)];
-  input.exposures = [0, 1].map((deployment) => ({ deployment, advisory: 0, openedDay: 0, fixBy: 90 }));
+  input.exposures = [0, 1].map((deployment) => ({ deployment, advisory: 0, openedDay: 0, fixBy: 90, acceptedUntil: null }));
   for (const deployment of input.deployments) deployment.windows = [0, 1, 2, 3, 4, 5, 6];
   input.deployments[1].freezes = [{ from: 8, until: 20 }];
   input.slots = 1;
@@ -231,7 +231,7 @@ function randomFleet(pick: (n: number) => number): PlannerInput {
   });
   const exposures = deployments.flatMap((d, deployment) =>
     advisories.flatMap((a, index) =>
-      a.covers[d.runs[a.pkg].release] ? [{ deployment, advisory: index, openedDay: 0, fixBy: pick(30) }] : [],
+      a.covers[d.runs[a.pkg].release] ? [{ deployment, advisory: index, openedDay: 0, fixBy: pick(30), acceptedUntil: null }] : [],
     ),
   );
   return { day, slots: pick(8), packages, deployments, advisories, exposures, history: [] };
@@ -329,7 +329,7 @@ function clients(): PlannerInput {
     ],
     deployments: [{ ...base.deployments[0], runs: [0, 1, 2].map((pkg) => ({ pkg, release: 0 })) }],
     advisories: [{ ...advisory('A1', [true, false, false], 50), pkg: 1 }],
-    exposures: [{ deployment: 0, advisory: 0, openedDay: 0, fixBy: 90 }],
+    exposures: [{ deployment: 0, advisory: 0, openedDay: 0, fixBy: 90, acceptedUntil: null }],
   };
 }
 
@@ -349,7 +349,7 @@ test('baseline adds a set only when no single upgrade is left, and walks again a
   input.packages.push({ ...input.packages[1], name: 'other' });
   input.deployments[0].runs.push({ pkg: 3, release: 0 });
   input.advisories.push({ ...advisory('A2', [true, false, false], 10), pkg: 3 });
-  input.exposures.push({ deployment: 0, advisory: 1, openedDay: 0, fixBy: 90 });
+  input.exposures.push({ deployment: 0, advisory: 1, openedDay: 0, fixBy: 90, acceptedUntil: null });
   assert.deepEqual(baselinePlan(input)[0], { deployment: 0, pkg: 3, release: 1 });
   assert.equal(baselinePlan(input).length, 4);
   input.slots = 3;
@@ -364,7 +364,7 @@ test('policy prefers the set that serves several deployments in the same slots',
   const [client] = input.deployments;
   input.deployments = [0, 1, 2, 3].map((i) => ({ ...client, id: `d${i}` }));
   input.deployments.push({ ...client, id: 'd4', runs: [{ pkg: 3, release: 0 }] });
-  input.exposures = input.deployments.map((_, deployment) => ({ deployment, advisory: deployment === 4 ? 1 : 0, openedDay: 0, fixBy: 90 }));
+  input.exposures = input.deployments.map((_, deployment) => ({ deployment, advisory: deployment === 4 ? 1 : 0, openedDay: 0, fixBy: 90, acceptedUntil: null }));
   const upgraded = () => new Set(policyPlan(input).map(({ deployment }) => deployment));
   // 4 times 50 for three slots against 60 for one.
   assert.deepEqual(upgraded(), new Set([0, 1, 2, 3]));
@@ -380,7 +380,7 @@ test('policy takes free upgrades in a slot it uses, but none that makes a deploy
   input.slots = 1;
   input.advisories = [advisory('A1', [true, false, false], 50), advisory('A2', [false, false, true], 40)];
   input.advisories[1].covers = [false, true, false];
-  input.exposures = [{ deployment: 0, advisory: 0, openedDay: 0, fixBy: 90 }];
+  input.exposures = [{ deployment: 0, advisory: 0, openedDay: 0, fixBy: 90, acceptedUntil: null }];
   input.deployments[1].runs[0].release = 1;
   assert.deepEqual(policyPlan(input).map(({ deployment }) => deployment), [0, 1]);
   input.advisories[1].covers = [false, false, true];
@@ -393,7 +393,7 @@ test('policy closes every exposure that the slots in use can close', () => {
   for (const pkg of input.packages) pkg.sharesSlot = true;
   const [client] = input.deployments;
   input.deployments = [0, 1, 2].map((i) => ({ ...client, id: `d${i}` }));
-  input.exposures = input.deployments.map((_, deployment) => ({ deployment, advisory: 0, openedDay: 0, fixBy: 90 }));
+  input.exposures = input.deployments.map((_, deployment) => ({ deployment, advisory: 0, openedDay: 0, fixBy: 90, acceptedUntil: null }));
   input.slots = 3;
   assert.equal(policyPlan(input).length, 9);
 });
@@ -406,7 +406,7 @@ test('policy prefers the release that leaves the way free for later fixes', () =
   libz.releases = libz.releases.map((release, r) => ({ ...release, requires: r === 2 ? need(true) : need(false) }));
   input.deployments = [{ ...input.deployments[0], runs: [0, 1].map((pkg) => ({ pkg, release: 0 })) }];
   input.advisories = [advisory('A1', [true, false, false], 50)];
-  input.exposures = [{ deployment: 0, advisory: 0, openedDay: 0, fixBy: 90 }];
+  input.exposures = [{ deployment: 0, advisory: 0, openedDay: 0, fixBy: 90, acceptedUntil: null }];
   assert.equal(policyPlan(input)[0].release, 1);
   libz.releases[2].requires = need(false);
   assert.equal(policyPlan(input)[0].release, 2);

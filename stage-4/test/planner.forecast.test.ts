@@ -34,7 +34,7 @@ function fleet(criticalities: number[], sharesSlot = false): PlannerInput {
       { id: `d${i}`, criticality, windows: EVERY_DAY, runs: [{ pkg: 0, release: 0 }], freezes: [] }
     )),
     advisories: [advisory('A1', { covers: [true, false] })],
-    exposures: criticalities.map((_, deployment) => ({ deployment, advisory: 0, openedDay: 1, fixBy: 91 })),
+    exposures: criticalities.map((_, deployment) => ({ deployment, advisory: 0, openedDay: 1, fixBy: 91, acceptedUntil: null })),
     history: [],
   };
 }
@@ -200,7 +200,7 @@ test('packages that are tied together tightly do not hold up the planner', () =>
   input.advisories = input.packages.map((_, pkg) => ({
     ...advisory(`A${pkg}`), pkg, covers: Array.from({ length: releases }, (_, r) => r === 0),
   }));
-  input.exposures = input.advisories.map((_, advisory) => ({ deployment: 0, advisory, openedDay: 0, fixBy: 30 }));
+  input.exposures = input.advisories.map((_, advisory) => ({ deployment: 0, advisory, openedDay: 0, fixBy: 30, acceptedUntil: null }));
   const start = performance.now();
   candidatesOf(input);
   assert.ok(performance.now() - start < 1500, `${performance.now() - start} ms`);

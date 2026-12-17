@@ -43,7 +43,7 @@ function randomFleet(pick: (n: number) => number): PlannerInput {
     advisories,
     exposures: runs.flatMap((of, deployment) => advisories.flatMap(({ pkg, covers }, advisory) => {
       const run = of.find((r) => r.pkg === pkg);
-      return run && covers[run.release] ? [{ deployment, advisory, openedDay: 0, fixBy: pick(20) }] : [];
+      return run && covers[run.release] ? [{ deployment, advisory, openedDay: 0, fixBy: pick(20), acceptedUntil: null }] : [];
     })),
     history: [],
   };
