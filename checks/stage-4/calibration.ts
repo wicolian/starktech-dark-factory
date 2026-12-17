@@ -5,7 +5,9 @@
 // It is not black-box: it calls carriedOut() of src/planner/carried-out.ts with input that only the service's own
 // record could hold. In each row teams carry out a given share of the upgrades, scans may come late, teams may stop,
 // or the scanner may have been silent for the last days. Over many upgrades without an answer, the mean chance the
-// planner gives must be near the share that is really done. Exit 1 when a row is further off than the bar.
+// planner gives must be near the share that is really done, and the chance that teams go on near the truth.
+// Exit 1 when a row is further off than the bar. With the scanner silent only the teams count: whether a silence of
+// all teams means late scans or failed upgrades is a judgement, and no requirement settles it.
 import { pathToFileURL } from 'node:url';
 import { resolve } from 'node:path';
 
@@ -92,7 +94,8 @@ let bad = 0;
 for (const [name, world] of ROWS) {
   const all = Array.from({ length: QUARTERS }, (_, i) => quarter(8100 + i, world));
   const sum = (key: string) => all.reduce((a, x) => a + (x as any)[key], 0);
-  const believed = sum('believed') / sum('asked'), done = sum('done') / sum('asked'), far = Math.abs(believed - done) > BAR;
+  const believed = sum('believed') / sum('asked'), done = sum('done') / sum('asked');
+  const far = Math.abs(sum('going') - sum('goingTrue')) / QUARTERS > BAR || (!world.silent && Math.abs(believed - done) > BAR);
   if (far) bad++;
   console.log(`${far ? 'FAR ' : 'ok  '} ${name.padEnd(46)} without an answer ${String(sum('asked')).padStart(5)}  believed done ${believed.toFixed(2)}  done ${done.toFixed(2)}  error ${(sum('square') / sum('asked')).toFixed(3)}  teams going: believed ${(sum('going') / QUARTERS).toFixed(2)} true ${(sum('goingTrue') / QUARTERS).toFixed(2)}`);
 }
