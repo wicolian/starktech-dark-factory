@@ -1,4 +1,3 @@
-import { compareVersions } from '../version.ts';
 import type { PlannerInput } from './types.ts';
 
 /**
@@ -73,17 +72,12 @@ function exploitDelay(input: PlannerInput): number {
  * none is named. `open` while it is still not released.
  */
 export function fixWait(input: PlannerInput, index: number): { days: number; open: boolean } | null {
-  const { pkg, ranges, publishedDay } = input.advisories[index];
-  let fix: string | null = null;
-  for (const { fixed } of ranges) {
-    if (fixed === null) return null;
-    if (fix === null || compareVersions(fixed, fix) > 0) fix = fixed;
-  }
-  if (fix === null || pkg < 0) return null;
+  const { pkg, ranges, covers, publishedDay } = input.advisories[index];
+  const lastAffected = covers.lastIndexOf(true);
+  if (pkg < 0 || lastAffected < 0 || ranges.some(({ fixed }) => fixed === null)) return null;
+  // With a fix named for every range, each release newer than all affected ones carries it.
   let out = Infinity;
-  for (const release of input.packages[pkg].releases) {
-    if (release.day < out && compareVersions(release.version, fix) >= 0) out = release.day;
-  }
+  for (const release of input.packages[pkg].releases.slice(lastAffected + 1)) out = Math.min(out, release.day);
   if (out <= publishedDay) return null;
   return out === Infinity ? { days: input.day - publishedDay, open: true } : { days: out - publishedDay, open: false };
 }

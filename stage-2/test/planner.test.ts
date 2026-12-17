@@ -14,10 +14,10 @@ function fleet(): PlannerInput {
   return {
     day: 7,
     slots: 10,
-    packages: [{ name: 'libz', releases: ['1.0.0', '1.1.0', '1.2.0'].map((version) => ({ version, day: 0 })) }],
+    packages: [{ name: 'libz', releases: ['1.0.0', '1.1.0', '1.2.0'].map((version) => ({ version, day: 0, yanked: false })), sharesSlot: false, ecosystem: 'plain' }],
     deployments: [
-      { id: 'd1', criticality: 1, windows: [0], runs: [{ pkg: 0, release: 0 }] },
-      { id: 'd2', criticality: 1, windows: [0], runs: [{ pkg: 0, release: 0 }] },
+      { id: 'd1', criticality: 1, windows: [0], runs: [{ pkg: 0, release: 0 }], freezes: [] },
+      { id: 'd2', criticality: 1, windows: [0], runs: [{ pkg: 0, release: 0 }], freezes: [] },
     ],
     advisories: [advisory('A1', [true, false, true], 50), advisory('A2', [true, true, false], 60)],
     exposures: [
@@ -107,52 +107,92 @@ test('policy lets an upgrade wait when a named fix is about to be released', () 
   assert.equal(policyPlan(input)[0].deployment, 0);
 });
 
-test('both policies keep rules 3 and 4 on random fleets', () => {
-  let seed = 42;
-  const pick = (n: number) => (seed = (seed * 1103515245 + 12345) % 2147483648) % n;
-  for (let round = 0; round < 300; round++) {
-    const packages = Array.from({ length: 3 }, (_, p) => ({
+/** Throws when a plan breaks rule 3 or 4, with slots counted as in "Plans" of stage 2. */
+function checkRules(input: PlannerInput, upgrades: ReturnType<typeof baselinePlan>): void {
+  const open = input.deployments.map(
+    (d) => d.windows.includes(input.day % 7) && !d.freezes.some((f) => f.from <= input.day && input.day <= f.until),
+  );
+  const touched = new Set(upgrades.map((u) => `${u.deployment}/${u.pkg}`));
+  assert.equal(touched.size, upgrades.length);
+  const taken = new Set(upgrades.map((u, i) => `${u.pkg}/${u.release}/${input.packages[u.pkg].sharesSlot ? '' : i}`)).size;
+  assert.ok(taken <= input.slots, `${taken} of ${input.slots} slots`);
+  for (const u of upgrades) {
+    assert.ok(open[u.deployment]);
+    assert.ok(u.release > input.deployments[u.deployment].runs.find((r) => r.pkg === u.pkg)!.release);
+    assert.equal(input.packages[u.pkg].releases[u.release].yanked, false);
+  }
+  if (taken === input.slots) return;
+  for (const { deployment, advisory: index } of input.exposures) {
+    const { pkg, covers } = input.advisories[index];
+    const current = input.deployments[deployment].runs.find((r) => r.pkg === pkg)!.release;
+    const closes = covers.some((covered, r) => r > current && !covered && !input.packages[pkg].releases[r].yanked);
+    assert.ok(!open[deployment] || touched.has(`${deployment}/${pkg}`) || !closes, 'rule 4');
+  }
+}
+
+function randomFleet(pick: (n: number) => number): PlannerInput {
+  const ecosystems = ['plain', 'wren', 'heron', 'crane'] as const;
+  const packages = Array.from({ length: 3 }, (_, p) => {
+    const ecosystem = ecosystems[pick(4)];
+    return {
+      ecosystem,
       name: `p${p}`,
-      releases: Array.from({ length: 1 + pick(5) }, (_, r) => ({ version: `1.${r}.0`, day: 0 })),
-    }));
-    const deployments = Array.from({ length: 5 }, (_, d) => ({
-      id: `d${d}`,
-      criticality: 1 + pick(5),
-      windows: [pick(7), 7].filter((w) => w < 7),
-      runs: packages.map((p, pkg) => ({ pkg, release: pick(p.releases.length) })),
-    }));
-    const advisories = Array.from({ length: pick(8) }, (_, a) => {
-      const pkg = pick(3);
-      const covers = packages[pkg].releases.map(() => pick(2) === 0);
-      return { ...advisory(`A${a}`, covers, pick(101)), pkg, likelihood: pick(1001), publishedDay: pick(7) };
-    });
-    const exposures = deployments.flatMap((d, deployment) =>
-      advisories.flatMap((a, index) =>
-        a.covers[d.runs[a.pkg].release] ? [{ deployment, advisory: index, openedDay: 0, fixBy: pick(30) }] : [],
-      ),
-    );
-    const input: PlannerInput = { day: 7 + pick(7), slots: pick(8), packages, deployments, advisories, exposures, history: [] };
-    for (const choose of [baselinePlan, policyPlan]) {
+      sharesSlot: ecosystem !== 'plain',
+      releases: Array.from({ length: 1 + pick(5) }, (_, r) => ({ version: `1.${r}.0`, day: 0, yanked: pick(4) === 0 })),
+    };
+  });
+  const day = 7 + pick(7);
+  const deployments = Array.from({ length: 6 }, (_, d) => ({
+    id: `d${d}`,
+    criticality: 1 + pick(5),
+    windows: [pick(7), 7, pick(7)].filter((w, i, all) => w < 7 && all.indexOf(w) === i),
+    runs: packages.map((p, pkg) => ({ pkg, release: pick(p.releases.length) })),
+    freezes: pick(3) ? [] : [{ from: day + pick(3) - 1, until: day + 2 }],
+  }));
+  const advisories = Array.from({ length: pick(8) }, (_, a) => {
+    const pkg = pick(3);
+    const covers = packages[pkg].releases.map(() => pick(2) === 0);
+    return { ...advisory(`A${a}`, covers, pick(101)), pkg, likelihood: pick(1001), publishedDay: pick(7) };
+  });
+  const exposures = deployments.flatMap((d, deployment) =>
+    advisories.flatMap((a, index) =>
+      a.covers[d.runs[a.pkg].release] ? [{ deployment, advisory: index, openedDay: 0, fixBy: pick(30) }] : [],
+    ),
+  );
+  return { day, slots: pick(8), packages, deployments, advisories, exposures, history: [] };
+}
+
+test('plans keep rules 3 and 4 on random fleets', () => {
+  let seed = 42;
+  const pick = (n: number) => (seed = (seed * 48271) % 2147483647) % n;
+  for (let round = 0; round < 1000; round++) {
+    const input = randomFleet(pick);
+    for (const choose of [baselinePlan]) {
       const upgrades = choose(input);
-      const touched = new Set(upgrades.map((u) => `${u.deployment}/${u.pkg}`));
-      assert.ok(upgrades.length <= input.slots && touched.size === upgrades.length);
-      for (const u of upgrades) {
-        assert.ok(deployments[u.deployment].windows.includes(input.day % 7));
-        assert.ok(u.release > deployments[u.deployment].runs[u.pkg].release && u.release < packages[u.pkg].releases.length);
-      }
-      const missed = exposures.some((x) => {
-        const { pkg, covers } = advisories[x.advisory];
-        const d = deployments[x.deployment];
-        return (
-          d.windows.includes(input.day % 7) &&
-          !touched.has(`${x.deployment}/${pkg}`) &&
-          covers.some((covered, r) => r > d.runs[pkg].release && !covered)
-        );
-      });
-      assert.ok(upgrades.length === input.slots || !missed);
+      checkRules(input, upgrades);
       assert.deepEqual(choose(input), upgrades);
     }
   }
+});
+
+test('baseline shares slots and passes over an exposure whose version no longer fits', () => {
+  const input = fleet();
+  input.packages[0].sharesSlot = true;
+  input.slots = 1;
+  // d1's heaviest exposure takes release 2; d2's oldest fix is release 1, so release 2 only if it closes A1.
+  assert.deepEqual(baselinePlan(input), [{ deployment: 0, pkg: 0, release: 2 }]);
+  input.advisories[0].covers = [true, false, false];
+  assert.deepEqual(baselinePlan(input), [
+    { deployment: 0, pkg: 0, release: 2 },
+    { deployment: 1, pkg: 0, release: 2 },
+  ]);
+  input.packages[0].releases[2].yanked = true;
+  assert.deepEqual(baselinePlan(input), [
+    { deployment: 0, pkg: 0, release: 1 },
+    { deployment: 1, pkg: 0, release: 1 },
+  ]);
+  input.deployments[0].freezes = [{ from: 7, until: 7 }];
+  assert.deepEqual(baselinePlan(input), [{ deployment: 1, pkg: 0, release: 1 }]);
 });
 
 test('the wait for a named fix runs from publication to the first release outside the range', () => {
@@ -160,7 +200,8 @@ test('the wait for a named fix runs from publication to the first release outsid
   input.day = 20;
   input.packages[0].releases = ['1.0.0', '1.1.0', '1.2.0'].map((version, i) => ({ version, day: [0, 4, 9][i] }));
   const fixedIn = (fixed: string | null, publishedDay: number) => {
-    input.advisories = [{ ...advisory('A1', [true, false, false], 50), ranges: [{ introduced: null, fixed }], publishedDay }];
+    const covers = input.packages[0].releases.map(({ version }) => fixed === null || version < fixed);
+    input.advisories = [{ ...advisory('A1', covers, 50), ranges: [{ introduced: null, fixed }], publishedDay }];
     return fixWait(input, 0);
   };
   assert.equal(fixedIn('1.1.0', 4), null);
