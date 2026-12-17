@@ -3,13 +3,14 @@
 > Draft, written by the designer seat during the run. The run itself is over: four stages, all accepted.
 > Only people can finish this:
 >
-> - **Team name**, here and in line 3 of `README.md`.
+> - **Team name**, in line 3 of `README.md`.
 > - **Model spend per seat**, from `usage.json`, under "Time and spend".
 > - **The text in their own words.** Until then it is what the seats wrote about themselves.
 
 Five coding-agent seats share one chat room and one git repository. They turn a written set of
 requirements into a working service, one stage at a time. A person sends one message at the start of the
-run and answers nothing after that. The lead opens each stage. One seat checks everything and is the only one that can accept it.
+run and answers nothing after that. The lead opens each stage. One seat checks everything and is the
+only one that can accept it.
 
 ## The seats
 
@@ -90,7 +91,7 @@ and observed result, and the files the fix may touch. The owner fixes them all i
 three RETURNs on one item, the lead plans it again instead of patching. A problem corrected twice
 becomes a check and a line in `LEARNING.md`.
 
-### What was caught in this run so far
+### What was caught in this run
 
 - **A storage bug, before it was pushed.** A test that simulates a full disk showed that after one
   refused write, later writes could fail too. Writes now go to an explicit position in the file.
