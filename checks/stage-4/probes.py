@@ -341,6 +341,26 @@ def restart4():
     out = story(); before, doc = look4(), export(); hard_restart(); again(out, before, "after a hard kill"); reset(); ok(imp(doc), 204, "import"); hard_restart(); again(out, before, "after an import and a kill"); onward("after a kill")
 
 
+@probe("sections 2 and 13: a document of several megabytes is imported whole: equal reads and stored answers after a hard kill", container=True)
+def restart_large():
+    names = [f"lib-{i:02}-" + "x" * 50 for i in range(30)]; ids = [f"dep-{i:02}" for i in range(40)]; r = random.Random(ARGS.seed)
+    reset(world(deployments=[{"deployment_id": d, "team_id": "t1", "criticality": 1 + i % 5, "windows": [0, 3]} for i, d in enumerate(ids)]))
+    for n in names:
+        for v in ("1.0.0", "2.0.0"): rel("wren", n, v)
+        ok(adv(f"A-{n[:6]}", "wren", n, (None, "2.0.0")), 201, "setup")
+    def one(i): return scan(ids[i % 40], [("wren", n, r.choice(("1.0.0", "2.0.0"))) for n in names], max(0, i // 40 - i % 3), key=f"large-{i}")
+    first = None
+    for n in range(0, 1400, 40):
+        got = together([(lambda i=i: one(i)) for i in range(n, n + 40)]); eq([x[0] for x in got], [200] * 40, "setup")
+    last = [("wren", n, "1.0.0") for n in names]; first = ok(scan(ids[0], last, 35, key="last"), 200, "setup")
+    def look(): return [summary(), exps(limit=500), summary(as_of=17), exps(limit=500, as_of=17), summary(as_of=17, known=18), [dep(d) for d in ids]]
+    doc, before = export(), look(); size = len(json.dumps(doc))
+    if size < 3 << 20: raise Fail(f"setup: the document has only {size} bytes")
+    reset(); ok(imp(doc), 204, "import"); eq(look(), before, "section 13: reads after the import"); hard_restart()
+    eq(look(), before, "section 2: reads after the import and a hard kill");
+    eq(ok(scan(ids[0], last, 35, key="last"), 200, "repeat"), first, "section 12: a stored answer after the import and a hard kill"); ok(scan(ids[1], last, 36), 200, "the next scan"); now = look(); hard_restart(); eq(look(), now, "section 2: a write after the large import survives a second kill")
+
+
 @probe("section 12, concurrent: 40 equal requests take effect once and get one answer; 50 different ones are all applied")
 def concurrent4():
     base(("d1", "1.0.0", 1), ("d2", "1.0.0", 1)); tick(5)

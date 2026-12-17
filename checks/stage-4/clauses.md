@@ -81,7 +81,7 @@
 | C79 | Upgrades that fail | A team may fail to carry out an upgrade of a plan. |probes.py failed_upgrades; the interrupted profile in the score |
 | C80 | Upgrades that fail | The deployment then runs what it ran |probes.py failed_upgrades; the interrupted profile in the score |
 | C81 | Upgrades that fail | before, and the scanner reports a change only when there is one (§8). |probes.py failed_upgrades; the interrupted profile in the score |
-| C82 | Upgrades | `POST /_test/import` also accepts a document exported by the stage-3 service. |probes.py stage3_import, old_chains, stage3_fuzz |
+| C82 | Upgrades | `POST /_test/import` also accepts a document exported by the stage-3 service. |probes.py stage3_import, old_chains, stage3_fuzz, restart_large |
 | C83 | Upgrades | Its advisories |probes.py stage3_import, old_chains, stage3_fuzz |
 | C84 | Upgrades | were never amended or withdrawn, there are no acceptances, and the quarter continues from |probes.py stage3_import, old_chains, stage3_fuzz |
 | C85 | Upgrades | where the export left it. |probes.py stage3_import, old_chains, stage3_fuzz |

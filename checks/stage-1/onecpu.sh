@@ -26,6 +26,7 @@ PY
 py /r/checks/stage-1/volume.py load $B ${LOAD_ARGS:-} || FAIL=1
 py /r/factory/checks/probe.py transport $B --path /health
 docker stats --no-stream --format 'memory {{.MemUsage}}' "$ID"
+echo "memory peak $(($(docker exec "$ID" cat /sys/fs/cgroup/memory.peak) / 1048576)) MiB"
 [ "$(docker inspect -f '{{.State.Running}} {{.State.OOMKilled}}' "$ID")" = "true false" ] || FAIL=1
 docker logs "$ID" 2>&1 | tail -3
 [ $FAIL = 0 ] && echo "ONECPU PASS" || echo "ONECPU FAIL"

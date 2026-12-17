@@ -48,6 +48,8 @@ MOVED = {  # older faults whose line reads differently in stage 4: name -> (file
     "kept criticality misses a change": ("planner-input.ts", "      lastScanDay,\n      criticality,\n      windows,", "      lastScanDay,\n      criticality: " + KEPT("freezes", "criticality") + ",\n      windows,"),
     "has_more off by one": ("views.ts", ONE + PUSH, PUSH + ONE),
     "advisory published before its package is lost": ("packages.ts", "const pkg = this.#package(body);\n    const { releases } = pkg;", "const pkg = this.#package(body);\n    const { releases } = pkg;\n    if (releases.length === 0) pkg.advisories = [];"),
+    "DOCKER stage 1 form lost on a restart": ("service.ts", "this.#journal.replace(history);", "this.#journal.replace(history.filter((line) => line !== AFTER_STAGE_1));"),
+    "DOCKER stage 2 documents forget their day in a restart": ("service.ts", "this.#journal.replace(history);", "this.#journal.replace(history.filter((line) => line !== AFTER_STAGE_2));"),
 }
 NEW = [
     ("a withdrawn advisory can be flagged", "state.ts", "refuseWithdrawn(advisory);\n    if (advisory.exploitedDay", "if (advisory.exploitedDay", "amend_record,fuzz4"),
@@ -84,6 +86,9 @@ NEW = [
     ("an accepted exposure is overdue", "views.ts", "overdue: acceptedUntil === null && day > fixBy,", "overdue: day > fixBy,", "accept_cases,fuzz4,ui:accepted"),
     ("a team accepts for another team", "state.ts", "this.#acceptances.prepare(this.deployment(body.deployment_id, teamId), body)", "this.#acceptances.prepare(this.deployment(body.deployment_id, null), body)", "new_bodies,fuzz4"),
     ("stage 3 answers repeated with amended_day", "replay.ts", "new Set(['amended_day', 'withdrawn_day', 'accepted_until'])", "new Set(['withdrawn_day', 'accepted_until'])", "stage3_answers"),
+    ("DOCKER a large import loses a line end between two pieces", "journal.ts", "text += index === 0 ? line : `\\n${line}`;", "text += text === '' ? line : `\\n${line}`;", "restart_large"),
+    ("DOCKER a large import loses its last piece", "journal.ts", "    yield Buffer.from(text);\n    text = '';\n  }\n  yield Buffer.from(text);", "    yield Buffer.from(text);\n    text = '';\n  }\n  if (text.length === 0 || lines.length < 1000) yield Buffer.from(text);", "restart_large"),
+    ("DOCKER the pieces of a large import overwrite each other", "journal.ts", "      writeAll(fd, part, size);\n      size += part.length;", "      writeAll(fd, part, size);\n      size += Math.min(part.length, PIECE);", "restart_large"),
 ]
 
 named = lambda names: ",".join(n if n[:3] in ("ui:", "s1_", "s2_") else "s3_" + n for n in names.split(","))
