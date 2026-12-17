@@ -94,8 +94,15 @@ becomes a check and a line in `LEARNING.md`.
   history, but the kill landed after the state had been compacted. The file name gave it away, and
   the check was repeated earlier in the run.
 - **Weak points in simple decision rules.** The independent challenge produced three small cases where
-  a sensible-looking rule does worse than the best possible plan. Whether the optimizer keeps or
-  drops each one: **at the end**.
+  a sensible-looking rule does worse than the best possible plan. The optimizer's next version
+  solves two of them. The third was dropped, because it is rare and the cure would change systems for
+  no benefit of their own.
+- **A better score for the wrong reason.** One version of the decision logic used constants measured
+  on sample cases. The judge and the lead turned it down, because it would be wrong wherever the real
+  numbers differ. The replacement learns them from the service's own record. It scored the same on the
+  tuning cases and better when the delays were changed.
+- **Rules without a unit test.** A seat that had not written the code planted 10 faults in it, and the
+  unit tests it ran missed 8. Tests for all 8 were added the same evening.
 
 ## Design choices and what they cost
 
@@ -118,6 +125,18 @@ becomes a check and a line in `LEARNING.md`.
   command. Write files with the file tool, and use literal paths in commands.
 - **Work was asked for twice.** A request for a load run arrived after the run was finished. Name the
   commit and check whether its service code changed before repeating a run.
+
+- **Two seats did the same work.** A review list went out without saying who takes each item, and two
+  seats wrote the same tests. Name one owner per item in the message that posts the list.
+
+## Tried and dropped
+
+| Idea | Why it was dropped |
+|---|---|
+| Add the expected cost of future problems to the ranking | Urgent work waited, and the score fell |
+| Plan every item weeks ahead against sampled futures | Worse than a much simpler discount on fresh cases |
+| Add that discount on top of the newer planner | It counted the same effect twice |
+| Stop counting cost at an assumed end date | It scored higher, but the requirements give no such date |
 
 ## Time and spend
 
