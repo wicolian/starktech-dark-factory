@@ -135,6 +135,36 @@ Most useful first. Each item keeps every plan as it is.
    `extra[t] += saved(t, before)`, then, if a later day is chosen, `extra[t] += saved(after, t) - saved(after, before)`.
    Both forms gave the same bits in 24,667 calls made by the unit tests. Compare the speed as well.
 
+## How much loss is left to win: stage 2 (builder)
+
+Losses in millions on sample quarters 521 to 526, played offline with the planner of 5ed2a2f. On seed 521 the offline player and the simulator against the live service give the same loss (20,203,030). The planner that knows the future is a heuristic, so the true gap may be larger.
+
+| Seed | Starting policy | Planner of 5ed2a2f | of that plain / shared | Planner that knows the future | of that plain / shared |
+|---|---|---|---|---|---|
+| 521 | 52.8 | 20.2 | 13.7 / 6.5 | 16.2 | 11.4 / 4.9 |
+| 522 | 51.5 | 19.3 | 12.8 / 6.5 | 16.8 | 11.8 / 5.0 |
+| 523 | 60.8 | 21.3 | 13.8 / 7.4 | 15.5 | 9.9 / 5.7 |
+| 524 | 39.0 | 15.9 | 9.9 / 6.0 | 13.5 | 8.1 / 5.4 |
+| 525 | 47.0 | 16.3 | 9.7 / 6.5 | 13.2 | 8.3 / 4.9 |
+| 526 | 66.7 | 25.1 | 17.6 / 7.5 | 21.8 | 16.0 / 5.8 |
+| Mean | 53.0 | 19.7 | 12.9 / 6.7 | 16.2 | 10.9 / 5.3 |
+
+Mean loss by the first thing that kept the exposure open (planner of 5ed2a2f, then the one that knows the future):
+
+| | Plain | Shared |
+|---|---|---|
+| An upgrade was possible but got no slot | 9.55, 8.01 | 2.23, 1.30 |
+| Exploited since the last chance to upgrade | 0.34, 0.10 | 0.13, 0.01 |
+| No window yet | 2.03, 1.83 | 2.57, 2.20 |
+| Fix not released yet | 0.94, 0.92 | 1.67, 1.64 |
+| Frozen | 0.04, 0.03 | 0.05, 0.05 |
+| Fix yanked | 0.03, 0.03 | 0.09, 0.08 |
+
+- Slots are divided alike: 908 plain and 394 shared a quarter, against 924 and 396.
+- With the slots it gets now, plain cannot lose less than 9.8 under any plan (a lower bound, mean of the six quarters).
+- Told which advisories will be exploited, the same planner loses 0.8% less. Nothing to win there.
+- 42% of the gap is on exposures open for 14 days or more, which are 23% of the loss. Packages run by fewer than 30 deployments lose a third (plain) and two fifths (shared) more than they need to; packages run by 80 or more about a tenth.
+
 ## How much loss is left to win (builder, stage 1)
 
 Losses in millions, played offline on sample quarters with the planner of 16baf24. The offline player and the real simulator against the live service give the same loss on seed 501.
