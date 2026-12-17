@@ -204,6 +204,23 @@ test('a scan comes at most 14 days late, so a longer silence does speak against 
   assert.ok(silentFor(15) < 0.6);
 });
 
+test('the work does not grow with the number of the day', () => {
+  const input = silentTeam();
+  const later = 2 ** 53 - 1000;
+  const shift = (day: number | null) => (day === null ? null : day + later);
+  const far: PlannerInput = {
+    ...input,
+    day: input.day + later,
+    deployments: input.deployments.map((deployment) => ({ ...deployment, lastScanDay: shift(deployment.lastScanDay) })),
+    history: input.history.map(({ day, slots, upgrades }) => ({
+      day: day + later, slots,
+      upgrades: upgrades.map((upgrade) => ({ ...upgrade, shownDay: shift(upgrade.shownDay), seenDay: shift(upgrade.seenDay) })),
+    })),
+  };
+  assert.deepEqual(carriedOut(far).hidden, carriedOut(input).hidden);
+  assert.equal(carriedOut({ ...far, history: [] }).hidden[0].size, 0);
+});
+
 test('an upgrade asked of a team that has stopped is likely not done', () => {
   const input = silentTeam();
   const alone = { ...input, history: [...input.history.slice(0, 30), planned(TODAY - 1, [0], null)] };

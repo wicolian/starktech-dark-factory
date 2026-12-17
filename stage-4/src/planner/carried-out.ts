@@ -38,8 +38,8 @@ const ROUNDS = 5;
 /** A scan arrives at most so many days late (R53). */
 const LATEST_SCAN = 14;
 
-/** Days looked back, a quarter. It bounds the work of a plan. */
-const RECORD_DAYS = 90;
+/** Days looked back, two months. It bounds the work of a plan. */
+const RECORD_DAYS = 60;
 
 /** What one plan asked of one deployment. */
 interface Asked {
@@ -123,31 +123,36 @@ export function carriedOut(input: PlannerInput): CarriedOut {
  */
 function countOnce(history: PlannerInput['history']): PlannerInput['history'] {
   type Upgrade = PlannerInput['history'][number]['upgrades'][number];
-  const earlier = new Map<number, Map<number, Upgrade[]>>();
+  /** By deployment and package: the upgrades so far that a scan has shown, one for each scan. */
+  const shownOf: Upgrade[][][] = [];
   const unknown = new Set<Upgrade>();
-  const counted = history.map(({ day, slots, upgrades }) => ({
-    day,
-    slots,
-    upgrades: upgrades.flatMap((upgrade) => {
+  const plans = history.map(({ day, slots, upgrades }) => {
+    const counted: Upgrade[] = [];
+    for (const upgrade of upgrades) {
       const { deployment, pkg, release, shownDay } = upgrade;
-      if (!earlier.has(deployment)) earlier.set(deployment, new Map());
-      const ofDeployment = earlier.get(deployment)!;
-      if (!ofDeployment.has(pkg)) ofDeployment.set(pkg, []);
-      const before = ofDeployment.get(pkg)!;
-      if (before.some((older) => older.release >= release && older.shownDay !== null && older.shownDay <= day)) return [];
-      if (shownDay !== null && shownDay > day) {
-        for (const older of before) {
+      const before = shownOf[deployment]?.[pkg];
+      if (before?.some((older) => older.release >= release && older.shownDay !== null && older.shownDay <= day)) continue;
+      if (shownDay === null) {
+        counted.push(upgrade);
+        continue;
+      }
+      if (before && shownDay > day) {
+        for (let i = before.length - 1; i >= 0; i--) {
+          const older = before[i];
           if (older.shownDay !== shownDay) continue;
           if (older.release === release) older.shownDay = older.seenDay = null;
           else unknown.add(older);
+          if (older.release <= release) before.splice(i, 1); // this one takes its place
         }
       }
       const own = { ...upgrade };
-      before.push(own);
-      return [own];
-    }),
-  }));
-  return counted.map((plan) => ({ ...plan, upgrades: plan.upgrades.filter((upgrade) => !unknown.has(upgrade)) }));
+      ((shownOf[deployment] ??= [])[pkg] ??= []).push(own);
+      counted.push(own);
+    }
+    return { day, slots, upgrades: counted };
+  });
+  if (unknown.size === 0) return plans;
+  return plans.map((plan) => ({ ...plan, upgrades: plan.upgrades.filter((upgrade) => !unknown.has(upgrade)) }));
 }
 
 function askedBy({ day, upgrades }: PlannerInput['history'][number], { deployments }: PlannerInput): Asked[] {
@@ -173,11 +178,12 @@ function askedBy({ day, upgrades }: PlannerInput['history'][number], { deploymen
  * nothing of the upgrades that wait for a scan. Once no scan can be on its way, all days count.
  */
 function scannedDays(history: PlannerInput['history'], today: number): (after: number, until: number) => number {
-  /** For each day, how many days up to it had a report. */
-  const upTo = new Array<number>(today + 1).fill(0);
-  for (const { upgrades } of history) for (const { seenDay } of upgrades) if (seenDay !== null) upTo[seenDay] = 1;
-  for (let day = 1; day <= today; day++) upTo[day] += upTo[day - 1];
-  return (after, until) => (until - after > LATEST_SCAN ? until - after : upTo[until] - upTo[after]);
+  const firstDay = history[0]?.day ?? today;
+  /** For each day since the first one, how many days up to it had a report. */
+  const upTo = new Array<number>(today - firstDay + 1).fill(0);
+  for (const { upgrades } of history) for (const { seenDay } of upgrades) if (seenDay !== null) upTo[seenDay - firstDay] = 1;
+  for (let i = 1; i < upTo.length; i++) upTo[i] += upTo[i - 1];
+  return (after, until) => (until - after > LATEST_SCAN ? until - after : upTo[until - firstDay] - upTo[after - firstDay]);
 }
 
 /** The chance that an upgrade carried out on a day is reported by now, from how long the reports so far took. */
