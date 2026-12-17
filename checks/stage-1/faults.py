@@ -57,10 +57,13 @@ def main(FAULTS=FAULTS, command=None):
     a = ap.parse_args(); caught, missed = 0, []
     pick = [int(x) for x in a.only.split(",")] if a.only else range(len(FAULTS))
     stamp = f"{os.getpid()}"
-    for i in pick:
-        name, file, old, new, probes = FAULTS[i]
+    # first the unchanged service, with every probe the chosen faults use: a probe that fails there proves nothing
+    groups = [sorted({p for i in pick for p in FAULTS[i][4].split(",") if FAULTS[i][0].startswith("DOCKER") == d}) for d in (False, True)]
+    FAULTS = [*FAULTS, ("unchanged", "", "", "", ",".join(x for x in groups[0] if not x.startswith("ui:"))), ("unchanged", "", "", "", ",".join(x for x in groups[0] if x.startswith("ui:"))), ("DOCKER unchanged", "", "", "", ",".join(groups[1]))]
+    for i in [k for k in range(len(FAULTS) - 3, len(FAULTS)) if FAULTS[k][4]] + list(pick):
+        name, file, old, new, probes = FAULTS[i]; control = name.endswith("unchanged")
         root = os.path.join(a.scratch, f"fault-{stamp}-{i}"); shutil.copytree(a.stage, root)
-        edits = [(old, new)] if type(old) is str else zip(old, new)
+        edits = [] if control else [(old, new)] if type(old) is str else zip(old, new)
         if not all(plant(os.path.join(root, "src"), file, o, n) for o, n in edits): missed.append(f"{i} {name} (stale)"); print(f"STALE  {i} {name}"); continue
         if name.startswith("DOCKER"):
             tag = f"e9-judge-fault-{stamp}-{i}"
@@ -82,6 +85,9 @@ def main(FAULTS=FAULTS, command=None):
         finally:
             stop()
         lines = [x for r in runs for x in r.stdout.splitlines() if x.startswith("FAIL")]
+        if control:
+            if any(r.returncode for r in runs): print(f"STOP: these probes fail on the unchanged service: {lines}"); return 2
+            print(f"probes pass on the unchanged service: {probes}"); continue
         if lines: caught += 1; print(f"CAUGHT {i} {name}: {lines}"[:220], flush=True)
         else: missed.append(f"{i} {name}"); print(f"MISSED {i} {name}")
     print(f"FAULTS planted {len(pick)} caught {caught} missed {missed}")

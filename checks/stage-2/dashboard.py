@@ -106,7 +106,7 @@ def opens():
 
 @probe("a token that is not the ops token: dashboard-error with a message and no part of the fleet, also after a successful open")
 def refusals():
-    fleet(); bad = ["", "wrong", T1, FEED, SCAN, "ops-tok2", "Ops-Tok", "t\u00f6k\u00e9n", "\u2713 token", "a b", "x" * 5000]
+    fleet(); bad = ["", "wrong", T1, FEED, SCAN, "ops-tok2", "Ops-Tok", "t\u00f6k\u00e9n", "\u2713 token", "a b", "x" * 5000, "x" * 15500, "x" * 20000]
     for t in bad: s = Screen(); s.open(t); s.refused(f"token {t[:20]!r}"); s.open(); s.shows(f"the ops token after {t[:20]!r}"); s.open(t); s.refused(f"token {t[:20]!r} after a successful open"); s.done(f"token {t[:20]!r}")
     s = Screen(); s.open(); s.shows("open"); ok(call("POST", "/tokens", OPS, {"role": "feed", "token": "f2", "day": 9}), 200, "setup"); s.refresh(); s.shows("refresh after another caller's token changed"); s.done("tokens")
 

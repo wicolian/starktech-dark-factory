@@ -304,6 +304,52 @@ def plan_fleets2():
             if r.random() < .3: rel(r.choice(pk), day)
 
 
+@probe("Plans follow every change at once: a plan is asked between a release, a yank, an advisory, a scan, a reset and an import")
+def plans_follow():
+    for e, v in {"plain": [f"1.{i}.0" for i in range(7)], "wren": [f"1.{i}.0-rc.1" for i in range(7)], "heron": [f"1.{i}.post1" for i in range(7)], "crane": [f"1:1.{i}-2" for i in range(7)]}.items():
+        day, docs = 0, []
+        def now(want, what):
+            """The only version that closes the open exposure of d1, or None."""
+            nonlocal day
+            docs.append((export(), day, want, what)); u = ups(plan(day, 5)); eq([x for x in u if x[0] == "d1"], [("d1", e, "p", want)] if want else [], f"Plans, {e}: {what}"); day += 1
+        for names in (("A", "B"), ("B", "A")):      # the second round: the same names after a reset, other ranges
+            reset(fleet(2)); day = 0; a, b = names; early = adv(a, e, "p", (None, v[1])); ok(early, 201, "setup")      # published before the package has a release
+            now(None, "nothing runs"); release(e, "p", v[0], day); scan("d1", [(e, "p", v[0])], day); now(None, "no release closes it"); release(e, "p", v[1], day); now(v[1], "a new release")
+            yank(e, "p", v[1], day); now(None, "its only fix is yanked"); release(e, "p", v[3], day); now(v[3], "another release"); scan("d1", [(e, "p", v[3])], day); now(None, "upgraded, nothing open")
+            adv(b, e, "p", (v[2], v[5]), day=day); now(None, "a new advisory on the newest release"); release(e, "p", v[2], day); now(None, "an older release comes late and moves the others up"); release(e, "p", v[4], day); now(None, "a newer release, still affected"); release(e, "p", v[5], day); now(v[5], "its fix comes out")
+            freeze("d1", day, day, day); now(None, "frozen today"); now(v[5], "the freeze is over"); yank(e, "p", v[5], day); release(e, "p", v[6], day); now(v[6], "one yanked, one released"); change("d1", day, windows=[(day + 1) % 7]); now(None, "another window"); now(v[6], "in its window")
+            scan("d1", [], day); now(None, "the package is gone")
+        for i in (2, 10, 4, 13, 7, 2):      # documents from other moments, each on top of a service that has planned for something else
+            doc, d, want, what = docs[i]; ok(imp(doc), 204, "import")
+            eq([x[3] for x in ups(plan(d, 5)) if x[0] == "d1"], [want] if want else [], f"Plans, section 13, {e}: after an import of the moment '{what}'")
+
+
+@probe("section 13: a service that has been planning for a while plans exactly as one that has just imported its state")
+def warm_plans():
+    for n in range(ARGS.rounds * 2):
+        r = random.Random(f"{ARGS.seed}-warm-{n}"); pk = [(e, f"p{i}") for e in ECOS for i in range(2)]; out = {p: [] for p in pk}; moments = []; ids = [f"d{i}" for i in range(12)]
+        reset(world(deployments=[{"deployment_id": d, "team_id": "t1", "criticality": r.randint(1, 5), "windows": r.sample(range(7), r.randint(2, 7))} for d in ids]))
+        def rel(day):
+            p = r.choice(pk); v = rand_version(r, p[0])
+            if release(*p, v, day)[0] == 201: out[p].append(v)
+        for _ in range(40): rel(0)
+        for i in range(12): adv(f"S{i}", *(p := r.choice(pk)), *rand_ranges(r, p[0]), sev=r.randint(1, 100))
+        for day in range(1, 40):
+            for _ in range(r.randint(1, 4)):
+                x = r.random(); p = r.choice([q for q in pk if out[q]])
+                if x < .3: rel(day)
+                elif x < .45: yank(*p, r.choice(out[p]), day)
+                elif x < .6: adv(f"A{day}-{x}", *p, *rand_ranges(r, p[0]), sev=r.randint(1, 100), day=day)
+                elif x < .68: flag(f"S{r.randrange(12)}", day)
+                elif x < .75: freeze(r.choice(ids), day, day + r.randint(0, 4), day)
+                elif x < .8: change(r.choice(ids), day, criticality=r.randint(1, 5))
+                else: ok(scan(r.choice(ids), [(*q, r.choice(out[q])) for q in pk if out[q] and r.random() < .6], day), 200, "scan")
+            slots = r.choice([1, 2, 3, 6]); doc = export(); moments.append((doc, day, slots, ok(plan(day, slots), 201, "plan")))
+        eq(sum(len(m[3]["plan"]["upgrades"]) for m in moments) > 20, True, "setup: plans with upgrades")
+        for doc, day, slots, first in r.sample(moments, len(moments)):
+            ok(imp(doc), 204, "import"); eq(ok(plan(day, slots), 201, "plan"), first, f"section 13, seed {ARGS.seed} round {n} day {day}: the plan after an import differs from the one the exporting service made")
+
+
 # -- yanks and freezes ---------------------------------------------------------------------------
 @probe("Yanked releases: answer, 409 unknown_release and already_yanked, callers, plans avoid them, scans may report them")
 def yanks():

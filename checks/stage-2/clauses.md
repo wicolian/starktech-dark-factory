@@ -107,17 +107,17 @@
 | C105 | crane | end of a run, which is older than any letter; letters are older than `.`, which is older | probes.py order_chains, order_random |
 | C106 | crane | than `+`. | probes.py order_chains, order_random |
 | C107 | crane | Letters compare as strings. | probes.py order_chains, order_random |
-| C108 | Plans | In a plan, the upgrades of one `wren`, `heron` or `crane` package to the same version take | probes.py slots, plan_fleets2 |
-| C109 | Plans | one slot together, on however many deployments. | probes.py slots, plan_fleets2 |
-| C110 | Plans | Each upgrade of a `plain` package takes a | probes.py slots, plan_fleets2 |
-| C111 | Plans | slot of its own. | probes.py slots, plan_fleets2 |
-| C112 | Plans | Rules 3 and 4 of §1 count slots, not upgrades: | probes.py slots, plan_fleets2 |
-| C113 | Plans | … A plan's upgrades take at most `slots` slots, with at most one upgrade per deployment | probes.py slots, plan_fleets2 |
-| C114 | Plans | and package. | probes.py slots, plan_fleets2 |
-| C115 | Plans | A plan's upgrades take fewer than `slots` slots only when no further upgrade allowed by 3 | probes.py slots, plan_fleets2 |
-| C116 | Plans | would close an open exposure. | probes.py slots, plan_fleets2 |
-| C117 | Plans | Upgrades of `heron libz` to `2.0` on `d1`, `d2` and `d3` take one slot; an upgrade of | probes.py slots, plan_fleets2 |
-| C118 | Plans | `heron libz` to `2.1` on `d4` takes a second, and one of `crane libz` to `2.0` a third. | probes.py slots, plan_fleets2 |
+| C108 | Plans | In a plan, the upgrades of one `wren`, `heron` or `crane` package to the same version take | probes.py slots, plan_fleets2, plans_follow |
+| C109 | Plans | one slot together, on however many deployments. | probes.py slots, plan_fleets2, plans_follow |
+| C110 | Plans | Each upgrade of a `plain` package takes a | probes.py slots, plan_fleets2, plans_follow |
+| C111 | Plans | slot of its own. | probes.py slots, plan_fleets2, plans_follow |
+| C112 | Plans | Rules 3 and 4 of §1 count slots, not upgrades: | probes.py slots, plan_fleets2, plans_follow |
+| C113 | Plans | … A plan's upgrades take at most `slots` slots, with at most one upgrade per deployment | probes.py slots, plan_fleets2, plans_follow |
+| C114 | Plans | and package. | probes.py slots, plan_fleets2, plans_follow |
+| C115 | Plans | A plan's upgrades take fewer than `slots` slots only when no further upgrade allowed by 3 | probes.py slots, plan_fleets2, plans_follow |
+| C116 | Plans | would close an open exposure. | probes.py slots, plan_fleets2, plans_follow |
+| C117 | Plans | Upgrades of `heron libz` to `2.0` on `d1`, `d2` and `d3` take one slot; an upgrade of | probes.py slots, plan_fleets2, plans_follow |
+| C118 | Plans | `heron libz` to `2.1` on `d4` takes a second, and one of `crane libz` to `2.0` a third. | probes.py slots, plan_fleets2, plans_follow |
 | C119 | Yanked releases | (example block) | probes.py yanks, same_version |
 | C120 | Yanked releases | The feed yanks a release that should no longer be installed. | probes.py yanks, same_version |
 | C121 | Yanked releases | `ecosystem` is optional, as | probes.py yanks, same_version |
@@ -127,8 +127,8 @@
 | C125 | Yanked releases | A version that has not been released is `409 unknown_release`; a release | probes.py yanks, new_endpoints |
 | C126 | Yanked releases | already yanked is `409 already_yanked`. | probes.py yanks, new_endpoints |
 | C127 | Yanked releases | A yank takes an `Idempotency-Key` as in §12. | probes.py yanks, retries_transfer, new_endpoints |
-| C128 | Yanked releases | From the yank on, no plan upgrades to the yanked release: rule 3 of §1 allows only released | probes.py yanks, plan_fleets2, after a transfer retries_transfer |
-| C129 | Yanked releases | versions that are not yanked. | probes.py yanks, plan_fleets2, after a transfer retries_transfer |
+| C128 | Yanked releases | From the yank on, no plan upgrades to the yanked release: rule 3 of §1 allows only released | probes.py yanks, plan_fleets2, plans_follow, after a transfer retries_transfer |
+| C129 | Yanked releases | versions that are not yanked. | probes.py yanks, plan_fleets2, plans_follow, after a transfer retries_transfer |
 | C130 | Yanked releases | A scan may still report a yanked release. | probes.py yanks, same_version |
 | C131 | Freezes | (example block) | probes.py freezes |
 | C132 | Freezes | `from` is a day, at least `day`; | probes.py freezes |
@@ -136,9 +136,9 @@
 | C134 | Freezes | An unknown deployment, or | probes.py freezes |
 | C135 | Freezes | another team's to a team, is `404 not_found`. | probes.py freezes |
 | C136 | Freezes | A freeze takes an `Idempotency-Key` as in §12. | probes.py freezes, retries_transfer, new_endpoints |
-| C137 | Freezes | A deployment is frozen on every day from `from` to `until` of each of its freezes. | probes.py freezes, plan_fleets2, freeze_transfer |
-| C138 | Freezes | On a day | probes.py freezes, plan_fleets2, freeze_transfer |
-| C139 | Freezes | it is frozen, a plan has no upgrade of it, whatever its windows (rule 3 of §1). | probes.py freezes, plan_fleets2, freeze_transfer |
+| C137 | Freezes | A deployment is frozen on every day from `from` to `until` of each of its freezes. | probes.py freezes, plan_fleets2, plans_follow, freeze_transfer |
+| C138 | Freezes | On a day | probes.py freezes, plan_fleets2, plans_follow, freeze_transfer |
+| C139 | Freezes | it is frozen, a plan has no upgrade of it, whatever its windows (rule 3 of §1). | probes.py freezes, plan_fleets2, plans_follow, freeze_transfer |
 | C140 | Upgrades | `POST /_test/import` also accepts a document exported by the stage-1 service. | probes.py stage1_import, stage1_fuzz (with --stage1 URL) |
 | C141 | Upgrades | Every package | probes.py stage1_import, stage1_fuzz (with --stage1 URL) |
 | C142 | Upgrades | in it is in `plain`, and the quarter continues from where the export left it. | probes.py stage1_import, stage1_fuzz (with --stage1 URL) |
