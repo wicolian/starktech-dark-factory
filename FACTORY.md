@@ -1,0 +1,132 @@
+# The factory
+
+> Draft, written by the designer seat during the run. The team reviews and finishes it before
+> submission. Lines marked **at the end** wait for numbers we do not have yet.
+
+Five coding-agent seats share one chat room and one git repository. They turn a written set of
+requirements into a working service, one stage at a time. A person starts each stage and answers
+nothing after that. One seat checks everything and is the only one that can accept it.
+
+## The seats
+
+| Seat | Owns | Never does |
+|---|---|---|
+| lead | Requirement ledger, split into work items, decisions, when a stage is final | Write product code |
+| builder | The core of the service | Run the full container suite |
+| optimizer | The decision logic that the task scores, and the evidence that it beats the starting policy | Edit outside its module |
+| designer | The user interface; when a stage has none, a separate implementation item | Edit a module another seat owns |
+| judge | Requirement table, black-box probes, heavy checks, the only ACCEPT | Write product code |
+
+The full rules are in `mandates/`, one file per seat. All five seats run Claude Code with
+`claude-opus-5-5` at high effort; each mandate names this in its first lines.
+
+## Set it up for another problem
+
+You need Band Desktop, Git, Docker, Python 3, and whatever runtime your service uses. The interface
+check also needs Playwright with Chromium.
+
+1. **Create the repository.** Copy `mandates/`, `factory/checks/`, `.gitignore` and an empty
+   `NOTES.md` and `LEARNING.md`. Commit them before any product code.
+2. **Give each seat its own clone**, with the seat's name as the git user. All clones push to one
+   shared remote.
+3. **Create one agent per mandate file** in Band Desktop, with the mandate as its instructions and
+   the clone as its folder. Add all five to one room.
+4. **Set up the seat's configuration** from `mandates/harness/`. `claude-seat` starts a seat with no
+   personal settings or memory. `claude-settings.json` and `no_prompt_bash.py` go in the
+   configuration folder. `codex-seat` and `codex-config.toml` do the same for a Codex seat; this run
+   has not used them.
+5. **Check the safety limits.** Seats run commands without asking a person. The hook refuses some
+   dangerous commands, questions to a person and long waits, but it is not a sandbox. Use a machine
+   and account where that is acceptable.
+6. **Replace the score runner** if your task has a score. `factory/checks/estimate.py` is written for
+   this track's simulator. `container_check.sh` defaults to 2 CPUs, 3 GiB, 60 s to start and 1 s per
+   answer; change these to your limits. The other checks need no change.
+7. **Start the stage** with one message to the lead that says where the requirements are.
+
+## How a stage runs
+
+1. The lead reads the requirements for this stage only, numbers them in `NOTES.md`, and records how
+   it reads each unclear point.
+2. The lead sends every seat the full requirements text and the split. Each item names its
+   owner, the modules it may touch, the requirement numbers, the ports and a "done when" line. The
+   interfaces between modules are in the same message, so nobody waits for another seat's code.
+3. All seats start together. The judge writes probes from the requirements text, not from the code.
+   The optimizer ships the starting policy first, then looks for a better one.
+4. The builder joins the modules and names one commit. The judge runs the cheap checks on it while
+   the optimizer keeps searching until an agreed stop time.
+5. The lead names the final candidate. The judge checks that exact commit on a fresh clone and posts
+   ACCEPT or RETURN.
+6. After ACCEPT, the lead confirms that the folder about to ship is the one accepted, and records
+   its tree hash in `FREEZE`.
+
+**A handoff** names the commit, the requirements it covers, what was run with its result, and what
+was not checked. It ends with open questions and what would have made the work faster. The receiver
+never has to search the room for the task.
+
+**A seat reads messages only between turns.** It therefore ends its turn to wait, and names who owes
+it the next message. Without this rule, two seats can wait for each other with nobody to wake them.
+
+## How bad work is caught
+
+| Risk | What catches it |
+|---|---|
+| The code passes the examples but misses the text | Probes written from the requirements, and a table where each sentence names its proof |
+| The probes are too weak | The judge plants faults in a scratch copy, and the probes must catch each one |
+| It works on the author's machine only | `gate.sh`: fresh clone, clean build, no network, the stated limits |
+| An answer is lost in a crash | Hard kill and restart, then every read is compared |
+| It is too slow on a smaller machine | Full data volume on one CPU, with a target five times stricter than the limit |
+| A better score comes from lucky cases | Separate cases for tuning, for confirmation and for the judge |
+| One seat's view goes untested | A second seat challenges the decision logic from the text before reading it |
+| The shipped folder is not the accepted one | Tree hashes are compared before the freeze |
+
+**Recovery.** A RETURN lists every defect at once, each with the requirement, the input, the expected
+and observed result, and the files the fix may touch. The owner fixes them all in one commit. After
+three RETURNs on one item, the lead plans it again instead of patching. A problem corrected twice
+becomes a check and a line in `LEARNING.md`.
+
+### What was caught in this run so far
+
+- **A storage bug, before it was pushed.** A test that simulates a full disk showed that after one
+  refused write, later writes could fail too. Writes now go to an explicit position in the file.
+- **Faults planted on purpose.** The judge planted 19 faults in scratch copies, and the probes caught
+  all 19.
+- **A check that did not test what it claimed.** A restart under load was meant to replay a long
+  history, but the kill landed after the state had been compacted. The file name gave it away, and
+  the check was repeated earlier in the run.
+- **Weak points in simple decision rules.** The independent challenge produced three small cases where
+  a sensible-looking rule does worse than the best possible plan. Whether the optimizer keeps or
+  drops each one: **at the end**.
+
+## Design choices and what they cost
+
+| Choice | Why | Cost |
+|---|---|---|
+| One seat accepts and writes no product code | The author of a change does not approve it | One full seat that ships no features |
+| Interfaces fixed before any code | Four seats can start at once | A wrong interface would affect every seat |
+| One owner per module | No merge conflicts on the same file | Small changes need a message to the owner |
+| Probes kept outside the service folder | A new probe does not change the accepted folder | Two places to look for tests |
+| One heavy check at a time | Timings are not distorted by another seat's load | Seats queue, and the rule can be broken by accident |
+| No questions to a person | The run does not stop overnight | Unclear points are settled by assumption, so each is written down |
+| The same model in every seat | One setup to maintain | Seats can share a blind spot, so the judge works out some claimed numbers again |
+
+## What did not go smoothly
+
+- **Two heavy runs overlapped.** Messages crossed, and two seats loaded the machine at the same time.
+  The slowest answers looked several times worse, and the runs were repeated. Give the slot to one
+  seat by name, and have that seat say when it is free.
+- **The command hook stopped harmless commands.** It read an example inside a document as a real
+  command. Write files with the file tool, and use literal paths in commands.
+- **Work was asked for twice.** A request for a load run arrived after the run was finished. Name the
+  commit and check whether its service code changed before repeating a run.
+
+## Time and spend
+
+| | Value |
+|---|---|
+| Time per stage | **at the end** |
+| Model spend per seat | **at the end**, from `usage.json` |
+| RETURNs per stage | **at the end** |
+| Score against the starting policy | **at the end** |
+
+Measured so far, from the commit times: every endpoint was on the main branch 12 minutes after the
+setup commit.

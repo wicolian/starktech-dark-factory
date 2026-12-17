@@ -1,0 +1,39 @@
+# Exposure: a service built by a software factory
+
+**Track:** Exposure. **Team:** filled in at the end.
+
+Five coding-agent seats built the service in this repository from a written set of requirements.
+The repository holds the service and the factory that made it.
+
+## Run the service
+
+Each stage folder is a complete service with its own `Dockerfile` and `RUN.md`.
+
+| Folder | What it holds | State |
+|---|---|---|
+| `stage-1/` | HTTP API that tracks what deployments run, what they are exposed to, and the daily patch plan | in progress, not accepted yet |
+
+With Docker installed:
+
+```sh
+cd stage-1
+docker build -t exposure . && docker run -d --name exposure -e PORT=8080 -p 8080:8080 exposure
+curl -i http://localhost:8080/health
+```
+
+`RUN.md` in the folder covers stored state and tests. `FEATURES.md` says what the service does and
+which module does it, so start there to read the code.
+
+## Find your way around
+
+| To see | Read |
+|---|---|
+| How the factory works and how to set it up for another problem | `FACTORY.md` |
+| What each seat owns and the rules it follows | `mandates/` |
+| The numbered requirements, and every decision with its reason | `NOTES.md` |
+| What broke during the run and what now catches it | `LEARNING.md` |
+| The checks that work for any problem | `factory/checks/` |
+| The probes for this problem, and how to run them | `checks/README.md` |
+
+To trace a piece of code to its reason, take the requirement number from the commit, the feature
+map or a test, and look it up in `NOTES.md`.

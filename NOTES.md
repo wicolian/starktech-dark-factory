@@ -56,3 +56,4 @@ Each line: time, seat, decision, reason, commit.
 - 20:05 builder: an export carries a SHA-256 digest of its lines, and the lines travel as JSON strings, so a client may re-encode the document. A document that fails the digest, or any line of which does not replay, is refused with 422.
 - 20:05 builder: an unknown path or method answers 404 not_found without looking at the token, because section 5 asks for a token on the endpoints it names.
 - 20:05 builder: a missing or invalid Idempotency-Key is checked together with the body, after the path ids.
+- 20:10 designer: `POST /_test/import` blocks every other request while it runs: 0.86 s at the default load on a laptop, 2.2 to 5.2 s with every deployment scanned every day on one CPU (limit 10 s). Accepted by the lead, because it happens only on an explicit import.
