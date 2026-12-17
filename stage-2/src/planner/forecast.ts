@@ -4,8 +4,11 @@ import type { PlannerInput } from './types.ts';
 
 /** How many days ahead costs are counted. */
 export const HORIZON = 40;
-/** What a day's cost counts for compared with the day before: teams deploy on their own, so plans age. */
-const DISCOUNT = 0.97;
+/**
+ * What a day's cost counts for compared with the day before: a plan loses about one part in twenty
+ * a day, as teams deploy on their own and slots come up for another try.
+ */
+const DISCOUNT = 0.95;
 const discount = Array.from({ length: HORIZON }, (_, ahead) => DISCOUNT ** ahead);
 /** `daysFrom[t]`: the discounted days from `t` days ahead to the horizon. */
 export const daysFrom = sumFrom(discount);
