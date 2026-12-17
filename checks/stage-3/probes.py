@@ -318,36 +318,57 @@ def tight_few_slots():
         for day, slots in enumerate((2, 3, 4, 5, 6, 8, r.randint(8, 12), 1000)): s.plan(day, slots)
 
 
+def spent(s, e, v, more):
+    """Deployments d00 to d11 run a ring with 88 ways to start and none that closes; no two of them run the same, so no answer serves
+    two. They come first in every order, so a service that counts its search steps has none left for the `more` after them."""
+    ring = ["a0", "a1", "a2"]; s.reset(world(deployments=[{"deployment_id": f"d{i:02}", "team_id": "t1", "criticality": c, "windows": list(range(7))} for i, c in enumerate([5] * 12 + more)]))
+    for j, p in enumerate(ring):
+        for i in range(100): s.rel(e, p, v(i), [{"package": ring[(j + 1) % 3], "range": {"introduced": v((i + 1) % 100), "fixed": v((i + 1) % 100 + 1)}}])
+    for i in range(12): s.rel(e, "b", v(i))
+    eq(s.adv("A", e, "a0", (None, v(12)))[0], 201, "setup: the advisory on the ring")
+    for i in range(12): s.scan(f"d{i:02}", [(e, p, v(0)) for p in ring] + [(e, "b", v(i))])
+    search = s.m.sets; none = {}
+    def sets(d, day, mine, p, a, taken, left, *rest):  # what has no set with a million slots has none with fewer
+        if d >= "d12": return search(d, day, mine, p, a, taken, left, *rest)
+        if d not in none: none[d] = next(search(d, day, {}, p, a, set(), 10**6), None) is None
+        eq(none[d] and not mine, True, f"setup: {d} has no set"); return iter(())
+    s.m.sets = sets
+
+
 @probe("Plans, rules 3 and 4 with 1 to 8 slots, for a service that has spent whatever it allows itself for searching")
 def spent_search():
-    """12 deployments run a ring with 88 ways to start and none that closes; no two of them run the same, so no answer serves two.
-    They come first in every order. The other 18 have small sets of every size, often with more than one way, and few slots."""
+    """18 deployments in teams of 3 to 6 packages. The first releases of a team go together, all of them: that saves the most and is
+    too much for the slots. The later ones do with less. In every second team, releases from the third on need the whole team again."""
     for n in range(ARGS.rounds):
         r = random.Random(f"{ARGS.seed}-spent-{n}"); e = ECOS[n % len(ECOS)]; v = lambda i: f"1.{i}.0" if e in ("plain", "wren") else f"1.{i}"; s = scene(); top = {}
-        rg = lambda a, b: {"introduced": v(a), "fixed": v(b)}; ring = ["a0", "a1", "a2"]; crit = [5] * 12 + [r.randint(1, 5) for _ in range(18)]
-        s.reset(world(deployments=[{"deployment_id": f"d{i:02}", "team_id": "t1", "criticality": c, "windows": list(range(7))} for i, c in enumerate(crit)]))
-        for j, p in enumerate(ring):
-            for i in range(100): s.rel(e, p, v(i), [{"package": ring[(j + 1) % 3], "range": rg((i + 1) % 100, (i + 1) % 100 + 1)}])
-        for i in range(12): s.rel(e, "b", v(i))
-        eq(s.adv("A", e, "a0", (None, v(12)))[0], 201, "setup: the advisory on the ring")
-        for i in range(12): s.scan(f"d{i:02}", [(e, p, v(0)) for p in ring] + [(e, "b", v(i))])
-        teams = [[f"t{g}{x}" for x in "abcdef"[:r.randint(3, 6)]] for g in range(6)]
-        for team in teams:
-            for p in team: top[p] = r.randint(2, 5); s.rel(e, p, v(0))
+        spent(s, e, v, [r.randint(1, 5) for _ in range(18)]); rg = lambda q, a, b: {"package": q, "range": {"introduced": v(a), "fixed": v(b)}}
+        teams = [[f"t{g}{x}" for x in "abcdef"[:r.randint(3, 6)]] for g in range(4)]; span = lambda q: (lambda a: rg(q, a, r.randint(a + 1, top[q] + 1)))(r.randint(2, top[q]))
+        for g, team in enumerate(teams):
+            head, *rest = team
+            for p in team: top[p] = r.randint(3, 6); s.rel(e, p, v(0))
             for p in team:
-                for i in range(1, top[p] + 1):
-                    others = r.sample([q for q in team if q != p], min(len(team) - 1, r.choice([1, 1, 2, 2, 3]) if p == team[0] else r.choice([0, 1, 1, 2])))
-                    s.rel(e, p, v(i), [{"package": q, "range": (lambda a: rg(a, r.randint(a + 1, top[q] + 1)))(r.randint(1, top[q]))} for q in others])
-            s.adv(f"B-{team[0]}", e, team[0], (None, v(1)))
-            if r.random() < .5: s.adv(f"B-{team[1]}", e, team[1], (None, v(r.randint(1, 2))))
-        for i in range(12, 30): s.scan(f"d{i:02}", [(e, p, v(0)) for g in r.sample(teams, r.choice([1, 1, 2])) for p in g])
-        search = s.m.sets; none = {}
-        def sets(d, day, mine, p, a, taken, left, *more):  # what has no set with a million slots has none with fewer
-            if d >= "d12": return search(d, day, mine, p, a, taken, left, *more)
-            if d not in none: none[d] = next(search(d, day, {}, p, a, set(), 10**6), None) is None
-            eq(none[d] and not mine, True, f"setup: {d} has no set"); return iter(())
-        s.m.sets = sets
+                others = rest if p == head else [head]; s.rel(e, p, v(1), [rg(q, 1, 2) for q in others])
+                for i in range(2, top[p] + 1):
+                    if g % 2: s.rel(e, p, v(i), [rg(q, 2, 3) for q in others[:1]] if i == 2 else [rg(q, 3, 9) for q in others])
+                    else: s.rel(e, p, v(i), [span(q) for q in (r.sample(rest, r.randint(1, 2)) if p == head else [head] + r.sample([q for q in rest if q != p], r.choice([0, 0, 1])))])
+                if g % 2 or r.random() < .3: s.adv(f"B-{p}", e, p, (None, v(3 if g % 2 else r.randint(2, 3))))  # asks for more, and comes first
+                s.adv(f"C-{p}", e, p, (None, v(1)))
+        kinds = [[(e, p, v(0)) for g in r.sample(teams, r.choice([1, 1, 2])) for p in g] for _ in range(6)]
+        for i in range(12, 30): s.scan(f"d{i:02}", r.choice(kinds))
         for day, slots in enumerate((1, 2, 3, 4, 5, 6, 8)): s.plan(day, slots)
+
+
+@probe("Plans, rule 3: of two deployments that run the same, one gets a set, and what may join it there may not join the other alone")
+def spent_search_twins():
+    e = "plain"; v = lambda i: f"1.{i}.0"; s = scene(); spent(s, e, v, [5, 1]); at = lambda i, *names: [{"package": q, "range": {"introduced": v(i), "fixed": v(i + 1)}} for q in names]
+    first, then, rest = ["h"] + [f"x{i}" for i in range(5)], ["p", "q"], [f"z{i}" for i in range(8)]; every = first + then + rest
+    for q in every: s.rel(e, q, v(0)); eq(s.rel(e, q, v(1), at(1, every[every.index(q) - 1]))[0], 201, "setup")  # all 16 together close the most, and never have the slots
+    for q in first: s.rel(e, q, v(2), at(2, *[o for o in first if o != q]))                          # these 6 go alone
+    for q in then: s.rel(e, q, v(2), at(2, "h", *[o for o in then if o != q]))                       # these 2 only beside the 6
+    for q in ["p"] + rest: s.rel(e, q, v(3), at(3, (["p"] + rest)[(["p"] + rest).index(q) - 1]))            # p has a way without h too, with 9 slots
+    for q in ["h", "p"] + rest: s.adv(f"{'A' if q == 'h' else 'B' if q == 'p' else 'C'}-{q}", e, q, (None, v(1)))
+    for d in ("d12", "d13"): s.scan(d, [(e, q, v(0)) for q in every])
+    for day, slots in enumerate((2, 5, 6, 8, 9, 10, 11)): s.plan(day, slots)
 
 
 def maze(e, pairs, ring, last):
