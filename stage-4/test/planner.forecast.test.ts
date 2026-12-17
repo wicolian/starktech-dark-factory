@@ -31,7 +31,7 @@ function fleet(criticalities: number[], sharesSlot = false): PlannerInput {
       releases: ['1.0.0', '1.1.0'].map((version) => ({ version, day: 0, yanked: false, requires: [] })),
     }],
     deployments: criticalities.map((criticality, i) => (
-      { id: `d${i}`, criticality, windows: EVERY_DAY, runs: [{ pkg: 0, release: 0 }], freezes: [] }
+      { id: `d${i}`, criticality, team: 0, windows: EVERY_DAY, lastScanDay: 0, runs: [{ pkg: 0, release: 0 }], freezes: [] }
     )),
     advisories: [advisory('A1', { covers: [true, false] })],
     exposures: criticalities.map((_, deployment) => ({ deployment, advisory: 0, openedDay: 1, fixBy: 91, acceptedUntil: null })),

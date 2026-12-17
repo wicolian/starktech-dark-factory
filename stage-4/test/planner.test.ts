@@ -23,8 +23,8 @@ function fleet(): PlannerInput {
       },
     ],
     deployments: [
-      { id: 'd1', criticality: 1, windows: [0], runs: [{ pkg: 0, release: 0 }], freezes: [] },
-      { id: 'd2', criticality: 1, windows: [0], runs: [{ pkg: 0, release: 0 }], freezes: [] },
+      { id: 'd1', criticality: 1, team: 0, windows: [0], lastScanDay: 0, runs: [{ pkg: 0, release: 0 }], freezes: [] },
+      { id: 'd2', criticality: 1, team: 0, windows: [0], lastScanDay: 0, runs: [{ pkg: 0, release: 0 }], freezes: [] },
     ],
     advisories: [advisory('A1', [true, false, true], 50), advisory('A2', [true, true, false], 60)],
     exposures: [
@@ -122,9 +122,9 @@ test('policy upgrades every deployment with an exposure to close in the slot the
   input.advisories = [advisory('A1', [true, false, false], 50), advisory('A2', [false, true, false], 20)];
   input.exposures = [{ deployment: 0, advisory: 0, openedDay: 0, fixBy: 90, acceptedUntil: null }];
   input.deployments.push(
-    { id: 'd3', criticality: 1, windows: [0], runs: [{ pkg: 0, release: 1 }], freezes: [] },
-    { id: 'd4', criticality: 1, windows: [0], runs: [{ pkg: 0, release: 2 }], freezes: [] },
-    { id: 'd5', criticality: 5, windows: [0], runs: [{ pkg: 0, release: 1 }], freezes: [{ from: 7, until: 7 }] },
+    { id: 'd3', criticality: 1, team: 0, windows: [0], lastScanDay: 0, runs: [{ pkg: 0, release: 1 }], freezes: [] },
+    { id: 'd4', criticality: 1, team: 0, windows: [0], lastScanDay: 0, runs: [{ pkg: 0, release: 2 }], freezes: [] },
+    { id: 'd5', criticality: 5, team: 0, windows: [0], lastScanDay: 0, runs: [{ pkg: 0, release: 1 }], freezes: [{ from: 7, until: 7 }] },
   );
   assert.deepEqual(policyPlan(input), [0, 1, 2].map((deployment) => ({ deployment, pkg: 0, release: 2 })));
   input.packages[0].releases[2].yanked = true;
@@ -220,6 +220,8 @@ function randomFleet(pick: (n: number) => number): PlannerInput {
   const deployments = Array.from({ length: 6 }, (_, d) => ({
     id: `d${d}`,
     criticality: 1 + pick(5),
+    team: d % 2,
+    lastScanDay: 0,
     windows: [pick(7), 7, pick(7)].filter((w, i, all) => w < 7 && all.indexOf(w) === i),
     runs: packages.map((p, pkg) => ({ pkg, release: pick(p.releases.length) })),
     freezes: pick(3) ? [] : [{ from: day + pick(3) - 1, until: day + 2 }],
