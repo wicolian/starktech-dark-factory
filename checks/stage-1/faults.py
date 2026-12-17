@@ -48,6 +48,10 @@ def main():
         name, file, old, new, probes = FAULTS[i]
         root = os.path.join(a.scratch, f"fault-{stamp}-{i}"); shutil.copytree(a.stage, root)
         path = os.path.join(root, "src", file); text = open(path).read()
+        if old not in text:   # the line may have moved: follow it when exactly one other file has it
+            src = os.path.join(root, "src")
+            found = [os.path.join(d, f) for d, _, fs in os.walk(src) for f in fs if old in open(os.path.join(d, f)).read()]
+            if len(found) == 1: path = found[0]; text = open(path).read()
         if old not in text: missed.append(f"{i} {name} (stale)"); print(f"STALE  {i} {name}"); continue
         open(path, "w").write(text.replace(old, new, 1))
         if name.startswith("DOCKER"):
