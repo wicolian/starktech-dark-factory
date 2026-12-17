@@ -132,6 +132,37 @@ Work for later. Nothing is open.
   ahead came in stage 2 (0ab15cf). The overview in `index.ts`, reasons and limits for the constants, one meaning
   for "share" and the simpler `sumExtra` came at the start of stage 3 (ee16fc3), with the same plans.
 
+## How much loss is left to win: stage 3 (builder)
+
+Mean losses in millions on sample quarters 531 to 536 of three worlds, played offline with the planner of 792968d. Each row below the planner changes one thing and keeps the rest.
+
+| | `standard` | `shared` | `staggered` |
+|---|---|---|---|
+| Starting policy | 273.1 | 373.8 | 365.0 |
+| Planner of 792968d | 80.7 | 82.0 | 75.9 |
+| of that plain / shared packages | 57.1 / 23.5 | 63.1 / 18.9 | 56.5 / 19.4 |
+| Told which advisories will be exploited | 79.9 | 81.3 | 75.1 |
+| No release has requirements | 43.2 | 46.8 | 38.2 |
+| Three times the slots | 22.8 | 22.4 | 19.5 |
+| Knows the future, and no release has requirements | 35.2 | 38.4 | 29.6 (seed 531 only) |
+
+Mean loss by the first thing that kept the exposure open:
+
+| | `standard` | `shared` | `staggered` |
+|---|---|---|---|
+| Passed over, one upgrade was enough | 33.0 | 34.9 | 31.7 |
+| Passed over, needed a set of 2 or 3 | 20.5 | 22.1 | 19.9 |
+| Passed over, needed a set of 4 or more | 9.3 | 10.1 | 9.1 |
+| No open day yet | 7.8 | 5.1 | 5.2 |
+| The requirements leave no set | 5.4 | 5.2 | 5.6 |
+| No fixed release yet | 4.6 | 4.7 | 4.5 |
+
+- Slots bind: 1293, 1259 and 1294 of 1320 are used, and three times as many would take away about 73% of the loss.
+- Requirements cost 35 to 38 million, nearly half of the loss. That is the price of sets in slots, not all of it can be won back.
+- Exposures that need a set hold 37% to 39% of the loss, those where one upgrade was enough about 41%.
+- Knowing the exploits is worth 1%. Nothing to win there, as in stage 2.
+- No run gives a lower bound for stage 3: the planner that knows the future was only played without requirements.
+
 ## How much loss is left to win: stage 2 (builder)
 
 Losses in millions on sample quarters 521 to 526, played offline with the planner of 5ed2a2f. On seed 521 the offline player and the simulator against the live service give the same loss (20,203,030). The planner that knows the future is a heuristic, so the true gap may be larger.
