@@ -280,26 +280,29 @@ def any_set(system, n, releases, first, moved, full=200_000):
 @probe("section 2 (1 s per request) and Plans, rules 3 and 4: 30 packages that require each other so tightly that most sets are large or none exists")
 def tight_sets():
     slow = []
-    for k, (releases, width, count) in enumerate(((4, 2, 2), (6, 3, 3), (10, 5, 3), (10, 4, 2), (12, 8, 6), (20, 14, 10), (12, 9, 10), (20, 6, 1), (20, 4, 1))):
+    for k, (releases, width, count, size) in enumerate((*x, 5) if len(x) == 3 else x for x in ((4, 2, 2), (6, 3, 3), (10, 5, 3), (10, 4, 2), (12, 8, 6), (20, 14, 10), (12, 9, 10), (20, 6, 1), (20, 4, 1), (10, 5, 3, 300), (20, 6, 1, 300))):
         for e, slots in (("wren", 1000), ("heron", 12)):
-            r = random.Random(f"{ARGS.seed}-tight-{k}-{e}"); system = tight_system(r, e, 30, releases, width, count); v = lambda i: f"1.{i}.0" if e == "wren" else f"1.{i}"; reset(fleet(5))
+            r = random.Random(f"{ARGS.seed}-tight-{k}-{e}"); system = tight_system(r, e, 30, releases, width, count); v = lambda i: f"1.{i}.0" if e == "wren" else f"1.{i}"; reset(fleet(size)); known = {}
             for (p, i), rs in sorted(system.items(), key=lambda x: (x[0][1], x[0][0])): rel(e, p, v(i), [{"package": o, "range": {"introduced": v(a), "fixed": v(b)}} for o, a, b in rs])
             names = sorted({p for p, _ in system})
             for p in names: ok(adv(f"A-{p}", e, p, (None, v(1)), sev=50), 201, "setup")
-            for d in range(1, 6): ok(scan(f"d{d}", [(e, p, v(0)) for p in names]), 200, "setup")
-            what = f"{e}, {releases} releases each, {count} requirements of {width} versions, {slots} slots"; t = time.monotonic()
+            for d in range(1, size + 1): ok(scan(f"d{d}", [(e, p, v(0)) for p in names]), 200, "setup")
+            what = f"{size} deployments, {e}, {releases} releases each, {count} requirements of {width} versions, {slots} slots"; t = time.monotonic()
             try: got = call("POST", "/plans", OPS, {"day": 0, "slots": slots}, timeout=10)
-            except OSError as x: raise Fail("section 2, per-request timeout 1 s: POST /plans took\n      " + "\n      ".join([*slow, f"{what}: no answer after 10 s; the shapes after it were not tried"]))
+            except OSError: raise Fail("section 2, per-request timeout 1 s: POST /plans took\n      " + "\n      ".join([*slow, f"{what}: no answer after 10 s; the shapes after it were not tried"]))
             took = time.monotonic() - t; ups = ok(got, 201, "POST /plans")["plan"]["upgrades"]
             if took >= 1: slow.append(f"{what}: {took:.1f} s")
-            for d in (f"d{i}" for i in range(1, 6)):
+            for d in (f"d{i}" for i in range(1, size + 1)):
                 at = {p: 0 for p in names}; mine = {u["package"]: int(u["version"].split(".")[1]) for u in ups if u["deployment_id"] == d}; at.update(mine)
                 for p in names:
                     for o, a, b in system[p, at[p]]:
                         if p in mine or o in mine: eq(a <= at[o] < b, True, f"Plans, rule 3: {what}: {d} after its upgrades {mine}: {p} {at[p]} requires {o} from {a} up to {b}, it runs {at[o]}")
                 if slots == 1000:
                     for p in names:
-                        if p not in mine and any_set(system, 30, releases, p, mine): raise Fail(f"Plans, rule 4: {what}: {len(ups)} upgrades, and a set that moves {p} on {d} could still join")
+                        if p in mine: continue
+                        at_ = (p, *sorted(mine.items()))
+                        if at_ not in known: known[at_] = any_set(system, 30, releases, p, mine)
+                        if known[at_]: raise Fail(f"Plans, rule 4: {what}: {len(ups)} upgrades, and a set that moves {p} on {d} could still join")
     if slow: raise Fail("section 2, per-request timeout 1 s: POST /plans took\n      " + "\n      ".join(slow))
 
 
