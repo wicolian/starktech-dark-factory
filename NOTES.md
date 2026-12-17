@@ -129,3 +129,36 @@ Designer's counterexamples, played offline:
 Plan time at section 2 maxima (9,000 installed packages): 21 ms median, 38 ms worst on a busy laptop.
 - 20:21 lead: planner estimates of exploit delay, fix delay and late fixes are weak starting values that the service's own record replaces, not constants measured on sample quarters. Reason: a planner fitted to how the sample world is generated is wrong when the real numbers differ. Applies to the planner commit after 763a12b (R27).
 - 20:24 judge: diff review of every planner commit checks, by the lead's decision, that no constant is there that only the simulator explains. Exploit delay and fix timing start from round values with a stated reason and give way to what the service has seen; exploits that have not happened yet count as open cases. 763a12b does not meet this and is not the candidate.
+
+### Confirmation of 632686f
+
+Held-out seeds 9101-9116, never used for a choice. Played by `factory/checks/estimate.py` against
+containers limited to one CPU. Losses in millions; safe version is the a13ec5f policy.
+
+| Seed | Starting policy | Safe version | 632686f | Safe score | 632686f score |
+|---|---|---|---|---|---|
+| 9101 | 68.7 | 30.2 | 26.3 | 56.1 | 61.7 |
+| 9102 | 74.6 | 34.9 | 32.7 | 53.2 | 56.2 |
+| 9103 | 79.5 | 37.8 | 35.8 | 52.4 | 55.0 |
+| 9104 | 85.0 | 49.2 | 44.0 | 42.0 | 48.2 |
+| 9105 | 79.3 | 37.1 | 34.3 | 53.2 | 56.8 |
+| 9106 | 57.7 | 30.6 | 27.8 | 46.9 | 51.9 |
+| 9107 | 63.6 | 28.6 | 26.9 | 55.0 | 57.7 |
+| 9108 | 88.2 | 39.3 | 36.5 | 55.5 | 58.6 |
+| 9109 | 50.7 | 28.5 | 26.4 | 43.7 | 47.9 |
+| 9110 | 63.5 | 27.6 | 24.4 | 56.6 | 61.6 |
+| 9111 | 58.5 | 24.8 | 22.9 | 57.6 | 60.9 |
+| 9112 | 88.1 | 41.4 | 39.1 | 53.0 | 55.6 |
+| 9113 | 41.9 | 22.0 | 19.5 | 47.4 | 53.5 |
+| 9114 | 68.6 | 38.1 | 35.4 | 44.4 | 48.5 |
+| 9115 | 50.9 | 23.6 | 22.3 | 53.6 | 56.1 |
+| 9116 | 69.2 | 35.3 | 31.4 | 49.0 | 54.6 |
+| Mean | 68.0 | 33.1 | 30.3 | 51.2 | 55.3 |
+
+- Better than the starting policy and than the safe version on all 16. Smallest gain over the safe version
+  2.5 points (9115); leaving out any one seed keeps the mean gain between 3.9 and 4.2.
+- Answer times over 80,026 calls: p99 13 ms, slowest 70 ms. No rule broken, no record differed.
+- Tuning mean was 57.2 and selection mean 57.0 (763a12b), so expect about 55 on new quarters.
+- Worst case, 9109: 26.4 left, of which 16.5 is neither exploited nor overdue, 5.9 exploited, 1.9 overdue,
+  2.0 not fixable by any release. Typical case, 9112: 39.1 left, split 23.0, 5.6, 8.0, 2.6. Both are
+  mostly the queue for slots.
