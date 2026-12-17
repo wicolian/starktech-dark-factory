@@ -78,3 +78,78 @@ test('policy keeps to open windows and newer versions', () => {
   input.deployments[1].runs[0].release = 2;
   assert.deepEqual(policyPlan(input), []);
 });
+
+test('policy gives a scarce slot to the deployment whose next window is far', () => {
+  const input = fleet();
+  input.advisories = [advisory('A1', [true, true, false], 50)];
+  input.exposures = [0, 1].map((deployment) => ({ deployment, advisory: 0, openedDay: 0, fixBy: 90 }));
+  input.deployments[0].windows = [0, 1, 2, 3, 4, 5, 6];
+  input.slots = 1;
+  assert.deepEqual(policyPlan(input), [{ deployment: 1, pkg: 0, release: 2 }]);
+});
+
+test('policy lets an upgrade wait when a named fix is about to be released', () => {
+  const input = fleet();
+  input.slots = 1;
+  for (const deployment of input.deployments) deployment.windows = [0, 1, 2, 3, 4, 5, 6];
+  input.packages.push({ name: 'libq', releases: [{ version: '1.0.0', day: 0 }, { version: '1.1.0', day: 0 }] });
+  input.deployments[1].runs = [{ pkg: 1, release: 0 }];
+  const awaited = { ...advisory('A2', [true, true, true], 80), publishedDay: 6, ranges: [{ introduced: '1.0.0', fixed: '1.2.1' }] };
+  input.advisories = [advisory('A1', [true, true, false], 68), awaited, { ...advisory('A3', [true, false], 50), pkg: 1 }];
+  input.exposures = [
+    { deployment: 0, advisory: 0, openedDay: 0, fixBy: 90 },
+    { deployment: 0, advisory: 1, openedDay: 6, fixBy: 36 },
+    { deployment: 1, advisory: 2, openedDay: 0, fixBy: 90 },
+  ];
+  assert.equal(policyPlan(input)[0].deployment, 1);
+  awaited.ranges = [{ introduced: '1.0.0', fixed: null as unknown as string }];
+  assert.equal(policyPlan(input)[0].deployment, 0);
+});
+
+test('both policies keep rules 3 and 4 on random fleets', () => {
+  let seed = 42;
+  const pick = (n: number) => (seed = (seed * 1103515245 + 12345) % 2147483648) % n;
+  for (let round = 0; round < 300; round++) {
+    const packages = Array.from({ length: 3 }, (_, p) => ({
+      name: `p${p}`,
+      releases: Array.from({ length: 1 + pick(5) }, (_, r) => ({ version: `1.${r}.0`, day: 0 })),
+    }));
+    const deployments = Array.from({ length: 5 }, (_, d) => ({
+      id: `d${d}`,
+      criticality: 1 + pick(5),
+      windows: [pick(7), 7].filter((w) => w < 7),
+      runs: packages.map((p, pkg) => ({ pkg, release: pick(p.releases.length) })),
+    }));
+    const advisories = Array.from({ length: pick(8) }, (_, a) => {
+      const pkg = pick(3);
+      const covers = packages[pkg].releases.map(() => pick(2) === 0);
+      return { ...advisory(`A${a}`, covers, pick(101)), pkg, likelihood: pick(1001), publishedDay: pick(7) };
+    });
+    const exposures = deployments.flatMap((d, deployment) =>
+      advisories.flatMap((a, index) =>
+        a.covers[d.runs[a.pkg].release] ? [{ deployment, advisory: index, openedDay: 0, fixBy: pick(30) }] : [],
+      ),
+    );
+    const input: PlannerInput = { day: 7 + pick(7), slots: pick(8), packages, deployments, advisories, exposures, history: [] };
+    for (const choose of [baselinePlan, policyPlan]) {
+      const upgrades = choose(input);
+      const touched = new Set(upgrades.map((u) => `${u.deployment}/${u.pkg}`));
+      assert.ok(upgrades.length <= input.slots && touched.size === upgrades.length);
+      for (const u of upgrades) {
+        assert.ok(deployments[u.deployment].windows.includes(input.day % 7));
+        assert.ok(u.release > deployments[u.deployment].runs[u.pkg].release && u.release < packages[u.pkg].releases.length);
+      }
+      const missed = exposures.some((x) => {
+        const { pkg, covers } = advisories[x.advisory];
+        const d = deployments[x.deployment];
+        return (
+          d.windows.includes(input.day % 7) &&
+          !touched.has(`${x.deployment}/${pkg}`) &&
+          covers.some((covered, r) => r > d.runs[pkg].release && !covered)
+        );
+      });
+      assert.ok(upgrades.length === input.slots || !missed);
+      assert.deepEqual(choose(input), upgrades);
+    }
+  }
+});

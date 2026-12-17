@@ -83,3 +83,30 @@ Losses in millions, played offline on sample quarters with the planner of 16baf2
 - The severity bands and the factors 10 and 5 are written in `state.ts` and in `planner/weight.ts`. Keep them in one place, or the planner may work against a different loss. `checks/stage-1/faults.py` looks for one of these lines in `state.ts`.
 - `Change` in `state.ts` means any write that passed its checks, next to `change()`, which is one write. `class State` is in `service.ts`, while `state.ts` holds `Fleet`. Suggested names: `PreparedWrite` and `Contents`.
 - The path id is looked up in `http.ts` (`find`) and again in `WRITES` in `service.ts`. An optional `find` in `WRITES` would keep it in one place.
+
+## Planner evidence: stage 1 (optimizer)
+
+Score is 100 x (1 - loss / starting policy's loss), per quarter, then averaged. Every quarter uses
+the sizes of the simulator's default. Offline numbers come from our own model of section 11,
+which gave exactly the live service's loss on seeds 1001 and 1002 (31,984,011 and 28,739,970).
+Tuning seeds 1001-1012, selection seeds 2001-2012; no confirmation seed is used for choosing.
+
+Slots bind: with unlimited slots the simple policy reaches 90 on the tuning seeds. A planner that
+knows the whole future is bounded at 61 to 77 on seeds 1001, 1002, 1004, 1007, and a replay of
+its plans reaches 55 to 74, against 45 to 67 for ours.
+
+| Step (one assumption each) | Tuning mean | Worst seed | Kept |
+|---|---|---|---|
+| Starting policy | 0 | 0 | baseline |
+| One upgrade judged by all it closes, 7 days ahead, newest version on a tie (a13ec5f) | 52.8 | 37.4 | safe version |
+| Expected cost of advisories to come added to the ranking | 44.7 | 25.7 | no: urgent work waits |
+| Place upgrades on coming window days at slot prices, rank by cost of waiting | 53.6 | 37.0 | yes |
+| A later upgrade also clears what arrives meanwhile | 55.8 | 41.7 | yes |
+| Advisory pace from how many deployments run the package | 55.9 | 41.6 | yes, steadier early |
+| Wait for a fix that is named but not released | 57.1 | 44.1 | yes, better on every seed |
+| Several later upgrades per package; longer horizon; preventive upgrades without exposure | 55.1 to 57.4 | | no gain worth the code |
+| Stop counting at day 90 | 57.6 | 45.4 | no: the requirements do not give a quarter's length |
+
+Assumption measured on the tuning seeds: a named fix follows its advisory within 1 to 3 days.
+If it does not hold elsewhere, the plan only waits a little too long for those packages.
+Plan time at section 2 maxima (9,000 installed packages): 21 ms median, 38 ms worst on a busy laptop.
