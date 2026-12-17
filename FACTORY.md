@@ -138,9 +138,14 @@ becomes a check and a line in `LEARNING.md`.
   found nothing. A second seat then read the code with one question, "does it learn the truth?", and made up histories in which
   the truth is known. With half of the upgrades failing, the logic believed that more than nine in ten had worked. It also took a
   silent scanner for teams that had stopped. The judge turned the idea into a check with its own histories, and both are fixed.
+  The lead took the fix although it scored 0.3 points less in one of four profiles: the old version did well only while failures
+  are as rare as in the sample.
 - **A fix with a fault of its own.** The change that the reviewer proposed for this crashed the service on very late days: it made a
   list with one entry for every day since day 0. The reviewer and the judge each found it on the branch, within minutes and
   before the merge. A proposed fix needs the same checks as any other change, the extreme inputs included.
+
+- **Faults planted in stage 4.** All 140 are caught at the end, and 7 of 7 in what the decision logic learns. Three got past the
+  checks at first, and the checks were tightened.
 
 ## Design choices and what they cost
 
@@ -210,7 +215,7 @@ becomes a check and a line in `LEARNING.md`.
 | Later | **at the end** | **at the end** | **at the end** |
 
 The shares come from cases the judge chose and nobody had used before: 8 in stages 1 and 2, then 8 for each profile of
-the simulator. Every stage has its own starting policy and a harder simulator, so the shares of two stages cannot be compared.
+the simulator. Every stage has its own starting policy and simulator, so the shares of two stages cannot be compared.
 
 A RETURN is a formal refusal of a named candidate. Defects found earlier do not count: in stage 3 the slow plans for
 five systems, in stage 4 a crash on very late days and two faults in what the decision logic learns.
