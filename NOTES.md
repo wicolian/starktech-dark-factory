@@ -115,7 +115,7 @@ ACCEPT 632686f by judge at 20:30, tree a19e0bc00e74849200007bb85ae427d80faa3588,
 
 Same behaviour as the frozen stage 1: after sample quarter 501 both export the same bytes.
 
-- The severity bands and the factors 10 and 5 are only in `planner/weight.ts`; `state.ts` imports them. The planted fault "severity 90 gets 30 days" in `checks/stage-1/faults.py` applies to `planner/weight.ts` from stage 2 on.
+- The severity bands and the factors 10 and 5 and the weight formula are only in `src/risk.ts`, used by `state.ts` and the planner. In stage 2 the planted faults "severity 90 gets 30 days" and "summary overdue off by one" need new lines to match: `src/risk.ts`, and `const isOverdue` in `state.ts`.
 - A write that passed its checks is a `PreparedWrite`; what a reset or an import replaces is `Contents`.
 - The id in a path is looked up in one place, `find` in `WRITES` (`service.ts`).
 

@@ -1,8 +1,8 @@
+import { fixDays } from '../risk.ts';
 import { costForecast, daysFrom, pendingFix } from './forecast.ts';
 import { feedRecord } from './record.ts';
 import { costOfWaiting, expectedSlots, SCHEDULE_DAYS, slotPrices, type Job } from './schedule.ts';
 import type { PlannedUpgrade, PlannerInput } from './types.ts';
-import { fixDays } from './weight.ts';
 
 interface Candidate extends Job {
   upgrade: PlannedUpgrade;

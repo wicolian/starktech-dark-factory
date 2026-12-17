@@ -1,7 +1,7 @@
 import { ApiError } from './errors.ts';
 import { plan } from './planner/index.ts';
 import type { PlannedUpgrade, PlannerInput } from './planner/index.ts';
-import { EXPLOITED_FACTOR, fixDays, OVERDUE_FACTOR } from './planner/weight.ts';
+import { fixDays, weightOf } from './risk.ts';
 import { compareVersions, inRanges } from './version.ts';
 import type { Range } from './version.ts';
 import type {
@@ -284,17 +284,12 @@ export class Fleet {
     let risk = 0;
     for (const deployment of this.#deployments.values()) {
       for (const { advisory, fixBy } of deployment.exposures) {
-        let weight = deployment.criticality * advisory.severity;
+        const isExploited = advisory.exploitedDay !== null;
+        const isOverdue = day > fixBy;
         open++;
-        if (advisory.exploitedDay !== null) {
-          exploited++;
-          weight *= EXPLOITED_FACTOR;
-        }
-        if (day > fixBy) {
-          overdue++;
-          weight *= OVERDUE_FACTOR;
-        }
-        risk += weight;
+        if (isExploited) exploited++;
+        if (isOverdue) overdue++;
+        risk += weightOf(deployment.criticality, advisory.severity, isExploited, isOverdue);
       }
     }
     this.#summary = { day, open_exposures: open, overdue, exploited_open: exploited, risk };

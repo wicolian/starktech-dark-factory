@@ -1,6 +1,6 @@
+import { EXPLOITED_FACTOR, OVERDUE_FACTOR } from '../risk.ts';
 import { fixWait, stillToBeExploited, type FeedRecord } from './record.ts';
 import type { PlannerInput } from './types.ts';
-import { EXPLOITED_FACTOR, OVERDUE_FACTOR } from './weight.ts';
 
 /** How many days ahead costs are counted. */
 export const HORIZON = 40;
