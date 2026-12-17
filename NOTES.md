@@ -188,7 +188,7 @@ Work for later.
 
 ## Open gaps
 
-What is known and not closed in the four stages. Stage 4 is judged at dfd412c, which has the planner of 9a85dd9; its verdict may change a line.
+What is known and not closed in the four stages. Stage 4 was accepted at dfd412c, which has the planner of 9a85dd9.
 
 **Answers and operation**
 
