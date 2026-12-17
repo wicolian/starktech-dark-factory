@@ -679,24 +679,29 @@ limited to one CPU. Losses in millions; the safe version is 0bad61f.
 ## Planner evidence: stage 4 (optimizer)
 
 Score as before: the share of the starting policy's loss avoided, 0 to 100, per profile. Tuning seeds 1301-1312, selection
-seeds 2301-2312, offline on our own model. The planner is told only
-what the service has been told. On standard and interrupted 1301 the model gives exactly the loss of the live service of
-dfd412c: 95,263,446 and 144,062,910. That holds since a correction at 00:18: before it, the model did not count a scan dated the day of
-a plan as an answer to that plan, as the service does, and was off by 0.05%. Only the held-out table was played
-again after it; the other tables are from before. In the held-out quarters it moved no quarter by more than about 0.4 points.
+seeds 2301-2312, offline on our own model. The planner is told only what the service
+has been told. The model gives exactly the loss of the live service of dfd412c in seven quarters played to check it: 1301 in standard and
+interrupted, 9501 in all four profiles, 9504 in interrupted. Two faults of the model had to be corrected for that, after the commit was named:
+
+- **00:18:** a scan dated the day of a plan did not count as an answer to that plan. The service counts it.
+- **00:34:** teams were numbered by name, the service numbers them by first appearance. The numbers mean nothing, but another order of
+  adding up settles a tie by rounding, and from there the plans differ.
+
+Together they moved no held-out quarter by more than 0.4 points and no mean by more than 0.1. The held-out table, the 192 pairs and the lines for the
+stage 3 planner, 3f9cf90 and 9a85dd9 were played again with the corrected model. The other lines and tables are from before.
 
 | Policy | standard: mean, worst | shared | staggered | interrupted | Kept |
 |---|---|---|---|---|---|
 | Starting policy of stage 4 | 0 | 0 | 0 | 0 | baseline |
 | Planner of stage 3 (tuning) | 63.6, 51.6 | 70.8, 58.2 | 70.9, 58.7 | 67.2, 55.7 | no |
 | And the chance that an upgrade without a scan was done (tuning) | 66.4 | 73.2 | 73.3 | 68.7 | yes |
-| And teams that have stopped, accepted exposures cost nothing, 3f9cf90 (tuning) | 66.2, 55.9 | 73.2, 61.5 | 73.4, 62.0 | 69.4, 58.6 | yes |
-| **And the record read correctly, 9a85dd9 (tuning)** | **65.8, 54.2** | **73.2, 61.8** | **73.4, 61.8** | **69.5, 59.0** | **candidate** |
+| And teams that have stopped, accepted exposures cost nothing, 3f9cf90 (tuning) | 66.2, 55.4 | 73.2, 61.5 | 73.4, 62.0 | 69.4, 58.6 | yes |
+| **And the record read correctly, 9a85dd9 (tuning)** | **65.8, 54.2** | **73.2, 61.8** | **73.3, 61.8** | **69.5, 59.0** | **candidate** |
 | Planner of stage 3 (selection) | 64.2, 49.0 | 73.4, 62.7 | 73.6, 63.8 | 69.1, 58.5 | |
-| 3f9cf90 (selection) | 67.3, 54.7 | 75.4, 64.9 | 76.1, 67.2 | 71.5, 61.6 | |
-| 9a85dd9 (selection) | 67.3, 54.0 | 75.5, 65.4 | 75.9, 66.5 | 71.6, 61.4 | |
+| 3f9cf90 (selection) | 67.4, 54.8 | 75.4, 64.9 | 76.1, 67.2 | 71.5, 61.6 | |
+| 9a85dd9 (selection) | 67.3, 54.0 | 75.6, 65.9 | 75.8, 66.5 | 71.7, 61.4 | |
 
-Against the stage 3 planner, 9a85dd9 gains 2.7 ± 0.2 in standard, 2.3 ± 0.2 in shared, 2.4 ± 0.1 in staggered and 2.4 ± 0.2
+Against the stage 3 planner, 9a85dd9 gains 2.7 ± 0.2 in standard, 2.3 ± 0.2 in shared, 2.3 ± 0.1 in staggered and 2.4 ± 0.2
 in interrupted (mean and standard error of 24 pairs each), and is better in all 96.
 
 A small change moves single quarters by one or two points either way, so the mean of 12 quarters is only good to about 0.25.
@@ -707,12 +712,13 @@ instead of 90, for speed, which costs nothing (+0.01 ± 0.01). Same quarters for
 
 | Profile | 3f9cf90 | 9a85dd9 | Difference, standard error |
 |---|---|---|---|
-| standard | 67.04 | 66.75 | −0.30 ± 0.09 |
-| shared | 74.27 | 74.27 | −0.01 ± 0.06 |
-| staggered | 74.80 | 74.71 | −0.09 ± 0.07 |
-| interrupted | 70.42 | 70.61 | +0.19 ± 0.08 |
-| all | | | −0.05 ± 0.04 |
+| standard | 67.07 | 66.76 | −0.31 ± 0.10 |
+| shared | 74.28 | 74.28 | +0.01 ± 0.06 |
+| staggered | 74.81 | 74.68 | −0.13 ± 0.08 |
+| interrupted | 70.42 | 70.62 | +0.20 ± 0.08 |
+| all | | | −0.06 ± 0.04 |
 
+This is the replay with the corrected model. It says the same as the first run, on which the decision rests (−0.30, −0.01, −0.09, +0.19; all −0.05 ± 0.04).
 The loss in standard is real and not explained. The lead took the correction all the same (00:13): over all profiles the cost cannot be measured, and the
 old version believed 96% carried out where 15% was true, so it only does well while failures are as rare as in these quarters.
 
@@ -754,8 +760,9 @@ Differences below 0.3 in this table are within what chance gives on 12 quarters.
 
 ### Held-out quarters: dfd412c, seeds 9501-9508
 
-The planner of dfd412c is that of 9a85dd9. Chosen before any result and played offline after the commit was named, then once more with the
-corrected model, which is this table. Losses in millions. The first time the means were 69.6, 76.1, 77.6 and 72.6.
+The planner of dfd412c is that of 9a85dd9. The seeds were chosen before any result and played offline after the commit was named. They were played three
+times with the same planner, because the model was corrected twice; this is the last time. Losses in millions. The means of the first run were
+69.6, 76.1, 77.6 and 72.6. These seeds are now used up.
 
 | Profile | Seed | Starting policy | stage 3 planner | 9a85dd9 | Score stage 3 planner | Score 9a85dd9 |
 |---|---|---|---|---|---|---|
@@ -768,7 +775,7 @@ corrected model, which is this table. Losses in millions. The first time the mea
 | standard | 9507 | 306.0 | 113.2 | 102.3 | 63.0 | 66.6 |
 | standard | 9508 | 567.0 | 133.1 | 121.5 | 76.5 | 78.6 |
 | **standard** | **mean, worst** | 289.2 | 91.1 | 83.8 | 67.0, 57.7 | **69.6, 60.7** |
-| shared | 9501 | 294.5 | 74.5 | 71.9 | 74.7 | 75.6 |
+| shared | 9501 | 294.5 | 74.5 | 71.6 | 74.7 | 75.7 |
 | shared | 9502 | 313.1 | 57.7 | 51.7 | 81.6 | 83.5 |
 | shared | 9503 | 375.6 | 104.4 | 100.0 | 72.2 | 73.4 |
 | shared | 9504 | 459.0 | 83.5 | 75.8 | 81.8 | 83.5 |
@@ -776,7 +783,7 @@ corrected model, which is this table. Losses in millions. The first time the mea
 | shared | 9506 | 157.9 | 47.1 | 42.5 | 70.1 | 73.1 |
 | shared | 9507 | 380.5 | 106.2 | 98.8 | 72.1 | 74.0 |
 | shared | 9508 | 678.8 | 150.3 | 147.8 | 77.9 | 78.2 |
-| **shared** | **mean, worst** | 379.2 | 94.5 | 89.0 | 74.4, 64.6 | **76.0, 67.0** |
+| **shared** | **mean, worst** | 379.2 | 94.5 | 88.9 | 74.4, 64.6 | **76.1, 67.0** |
 | staggered | 9501 | 279.9 | 68.7 | 61.6 | 75.4 | 78.0 |
 | staggered | 9502 | 294.6 | 60.9 | 52.1 | 79.3 | 82.3 |
 | staggered | 9503 | 355.7 | 89.5 | 80.7 | 74.8 | 77.3 |
@@ -789,19 +796,19 @@ corrected model, which is this table. Losses in millions. The first time the mea
 | interrupted | 9501 | 311.1 | 88.1 | 81.4 | 71.7 | 73.8 |
 | interrupted | 9502 | 339.2 | 73.7 | 66.5 | 78.3 | 80.4 |
 | interrupted | 9503 | 390.8 | 124.8 | 117.7 | 68.1 | 69.9 |
-| interrupted | 9504 | 496.3 | 107.8 | 98.0 | 78.3 | 80.2 |
+| interrupted | 9504 | 496.3 | 107.8 | 98.6 | 78.3 | 80.1 |
 | interrupted | 9505 | 388.9 | 148.9 | 144.7 | 61.7 | 62.8 |
 | interrupted | 9506 | 167.5 | 57.0 | 52.2 | 66.0 | 68.9 |
 | interrupted | 9507 | 403.2 | 132.9 | 126.1 | 67.0 | 68.7 |
 | interrupted | 9508 | 712.6 | 181.4 | 173.1 | 74.5 | 75.7 |
-| **interrupted** | **mean, worst** | 401.2 | 114.3 | 107.5 | 70.7, 61.7 | **72.6, 62.8** |
+| **interrupted** | **mean, worst** | 401.2 | 114.3 | 107.5 | 70.7, 61.7 | **72.5, 62.8** |
 
 Points gained over the stage 3 planner, better in all 32 quarters:
 
 - standard: gain over stage 3 planner +2.61, leave one out +2.47 to +2.72, worst +1.86, better in 8 of 8; score leave one out 68.3 to 70.9
-- shared: gain over stage 3 planner +1.67, leave one out +1.49 to +1.86, worst +0.37, better in 8 of 8; score leave one out 75.0 to 77.3
+- shared: gain over stage 3 planner +1.68, leave one out +1.50 to +1.87, worst +0.37, better in 8 of 8; score leave one out 75.0 to 77.3
 - staggered: gain over stage 3 planner +2.27, leave one out +2.09 to +2.47, worst +0.84, better in 8 of 8; score leave one out 76.9 to 78.8
-- interrupted: gain over stage 3 planner +1.86, leave one out +1.71 to +1.97, worst +1.06, better in 8 of 8; score leave one out 71.4 to 74.0
+- interrupted: gain over stage 3 planner +1.84, leave one out +1.70 to +1.96, worst +1.06, better in 8 of 8; score leave one out 71.4 to 73.9
 
 ## Planner evidence: stage 3 (optimizer)
 
