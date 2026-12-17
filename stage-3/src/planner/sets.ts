@@ -205,8 +205,12 @@ function* search({ input, deployment, planned, pkg, targets, free, newSlot }: Qu
     if (cost === undefined) costs.set(key, (cost = newSlot(fleet.packages[p].pkg, release) ? 1 : 0));
     return cost;
   };
-  const starts = targets
-    .map((release) => moveTo(fleet, start, wanted, release))
+  // Without a free slot most releases go at once, before the targets are tried one by one.
+  const affordable = targets.filter((release) => costOf(wanted, release) <= free);
+  const before = { possible: start.possible.slice(), decided: start.decided };
+  if (affordable.length === 0 || !settle(fleet, before, free, costOf)) return;
+  const starts = affordable
+    .map((release) => moveTo(fleet, before, wanted, release))
     .filter((node) => node !== null)
     .reverse(); // the stack gives back the last one first
 
