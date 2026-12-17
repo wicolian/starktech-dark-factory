@@ -140,6 +140,7 @@ th:last-child, td:last-child { padding-right: 0; }
 .left, .late { margin-left: 4px; }
 .left { color: var(--quiet); }
 .late { color: var(--overdue); font-weight: 600; }
+.accepted { display: block; }
 .state {
   display: inline-block;
   min-width: 76px;
@@ -154,7 +155,8 @@ th:last-child, td:last-child { padding-right: 0; }
 }
 .state.exploited { background: var(--exploited); color: var(--on-exploited); }
 .state.overdue { border-color: var(--overdue); color: var(--overdue); }
-.state.open { border-color: var(--line); color: var(--quiet); }
+/* An accepted risk asks for nothing today, so its state is told without colour. */
+.state.open, .state.quiet { border-color: var(--line); color: var(--quiet); }
 .empty { padding: 24px 0; border-top: 1px solid var(--line); }
 .empty button { margin-top: 12px; }
 

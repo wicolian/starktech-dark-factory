@@ -138,10 +138,10 @@ function summaryFigures(figures) {
   const open = figures.open_exposures;
   return [
     figure('Exploited', 'exploited_open', figures, `of ${open} open; the flaw is already used in attacks`, open),
-    figure('Overdue', 'overdue', figures, `of ${open} open; past their fix-by day`, open),
+    figure('Overdue', 'overdue', figures, `of ${open} open; past their fix-by day, with no accepted risk`, open),
     figure('Open exposures', 'open_exposures', figures, 'one deployment running one affected package'),
     figure('Risk', 'risk', figures,
-      'criticality × severity, added up over open exposures; 10 times for exploited, 5 times for overdue'),
+      'criticality × severity, added up over open exposures; 10 times for exploited, 5 times for overdue, 0 for accepted risk'),
   ];
 }
 
@@ -187,13 +187,16 @@ function exposureTable(exposures, today) {
 function exposureRow(exposure, today) {
   const name = `exposure-${exposure.deployment_id}/${exposure.advisory_id}`;
   const state = exposure.exploited ? 'exploited' : exposure.overdue ? 'overdue' : 'open';
+  const accepted = exposure.accepted_until !== null;
   const due = cell('Fix by day',
     named('span', `${name}-due`, '', exposure.fix_by),
     ' ',
-    element('span', exposure.overdue ? 'late' : 'left', describeDue(exposure.fix_by - today)));
+    accepted
+      ? element('span', 'accepted note', `risk accepted until day ${exposure.accepted_until}`)
+      : element('span', exposure.overdue ? 'late' : 'left', describeDue(exposure.fix_by - today)));
   due.className = 'due';
   return named('tr', name, '',
-    cell('', named('span', `${name}-state`, `state ${state}`, state)),
+    cell('', named('span', `${name}-state`, `state ${accepted ? 'quiet' : state}`, state)),
     cell('', named('span', `${name}-package`, 'package', `${exposure.ecosystem} ${exposure.package}`), ...broughtInBy(exposure)),
     cell('Version', named('span', `${name}-version`, '', exposure.version)),
     cell('Deployment', exposure.deployment_id),
