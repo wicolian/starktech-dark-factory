@@ -212,7 +212,7 @@ function randomFleet(pick: (n: number) => number): PlannerInput {
       for (let other = 0; other < packages.length; other++) {
         if (other === pkg || pick(3)) continue;
         const from = pick(packages[other].releases.length);
-        release.requires.push({ pkg: other, from, until: from + 1 + pick(4) });
+        release.requires.push({ pkg: other, from, until: from + 1 + pick(4), capped: pick(2) === 0 });
       }
     }
   });
@@ -320,11 +320,11 @@ function clients(): PlannerInput {
     slots: 3,
     packages: [
       { ecosystem: 'plain', name: 'api', sharesSlot: false, releases: [
-        release('1.0.0', [{ pkg: 1, from: 0, until: 1 }]), release('2.0.0', [{ pkg: 1, from: 1, until: 3 }]),
+        release('1.0.0', [{ pkg: 1, from: 0, until: 1, capped: true }]), release('2.0.0', [{ pkg: 1, from: 1, until: 3, capped: false }]),
       ] },
       { ecosystem: 'plain', name: 'libz', sharesSlot: false, releases: [release('1.0.0'), release('1.1.0'), release('2.0.0')] },
       { ecosystem: 'plain', name: 'worker', sharesSlot: false, releases: [
-        release('1.0.0', [{ pkg: 1, from: 0, until: 1 }]), release('2.0.0', [{ pkg: 1, from: 1, until: 2 }]),
+        release('1.0.0', [{ pkg: 1, from: 0, until: 1, capped: true }]), release('2.0.0', [{ pkg: 1, from: 1, until: 2, capped: true }]),
       ] },
     ],
     deployments: [{ ...base.deployments[0], runs: [0, 1, 2].map((pkg) => ({ pkg, release: 0 })) }],
@@ -396,4 +396,18 @@ test('policy closes every exposure that the slots in use can close', () => {
   input.exposures = input.deployments.map((_, deployment) => ({ deployment, advisory: 0, openedDay: 0, fixBy: 90 }));
   input.slots = 3;
   assert.equal(policyPlan(input).length, 9);
+});
+
+test('policy prefers the release that leaves the way free for later fixes', () => {
+  const input = fleet();
+  const [libz] = input.packages;
+  input.packages.push({ ...libz, name: 'zlib' });
+  const need = (capped: boolean): Requirement[] => [{ pkg: 1, from: 0, until: 3, capped }];
+  libz.releases = libz.releases.map((release, r) => ({ ...release, requires: r === 2 ? need(true) : need(false) }));
+  input.deployments = [{ ...input.deployments[0], runs: [0, 1].map((pkg) => ({ pkg, release: 0 })) }];
+  input.advisories = [advisory('A1', [true, false, false], 50)];
+  input.exposures = [{ deployment: 0, advisory: 0, openedDay: 0, fixBy: 90 }];
+  assert.equal(policyPlan(input)[0].release, 1);
+  libz.releases[2].requires = need(false);
+  assert.equal(policyPlan(input)[0].release, 2);
 });

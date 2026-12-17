@@ -120,6 +120,7 @@ function bySameDays(runners: Runner[], releases: Moves, record: FeedRecord): Sam
     for (const [pkg, release] of partOf(releases, runner)) {
       const current = runs.get(pkg)!;
       const threats = runner.threats(pkg);
+      const later = runner.later(pkg, release) / daysFrom[0];
       for (let t = 0; t < SCHEDULE_DAYS; t++) {
         if (!open[t]) continue;
         let sum = record.arrivals[pkg] * t * daysFrom[t];
@@ -127,7 +128,7 @@ function bySameDays(runners: Runner[], releases: Moves, record: FeedRecord): Sam
           if (covers[current]) sum += cost[t];
           if (covers[release]) sum -= cost[t] * (unfixed ? unfixed[t] : 1);
         }
-        group.first[t] += criticality * sum;
+        group.first[t] += criticality * sum + later * daysFrom[t];
       }
     }
   }

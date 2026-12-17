@@ -1,5 +1,5 @@
 import { fixDays } from '../risk.ts';
-import { costForecast, pendingFix } from './forecast.ts';
+import { costForecast, daysFrom, pendingFix } from './forecast.ts';
 import type { FeedRecord } from './record.ts';
 import { isOpen } from './rules.ts';
 import { SCHEDULE_DAYS } from './schedule.ts';
@@ -27,6 +27,11 @@ export interface Runner {
   threats(pkg: number): Threat[];
   /** What upgrading the package to a newer release saves when made today; negative when that is the worse one. */
   saved(pkg: number, release: number): number;
+  /**
+   * The part of `saved` that comes later: a requirement with an upper end stands in the way of the
+   * next fix of the required package. It counts as if that left new advisories on it open.
+   */
+  later(pkg: number, release: number): number;
 }
 
 /** Every deployment, in the order of the input. */
@@ -40,6 +45,15 @@ export function listRunners(input: PlannerInput, record: FeedRecord): Runner[] {
   const cost = costForecast(input, record);
   const fixByOf = new Map(input.exposures.map((x) => [x.deployment * total + x.advisory, x.fixBy]));
 
+  /** For each release, the pace of new advisories on the packages it holds below some version. */
+  const held = input.packages.map(({ releases }) =>
+    releases.map(({ requires }) => {
+      let pace = 0;
+      for (const { pkg, capped } of requires) if (capped && pkg >= 0) pace += record.arrivals[pkg];
+      return pace;
+    }),
+  );
+
   return input.deployments.map((deployment, d) => {
     const runs = new Map(deployment.runs.map(({ pkg, release }) => [pkg, release]));
     const threats = keep((pkg) =>
@@ -49,6 +63,8 @@ export function listRunners(input: PlannerInput, record: FeedRecord): Runner[] {
         return { covers, cost: cost(index, fixBy), unfixed: unfixed[index] };
       }),
     );
+    const later = (pkg: number, release: number) =>
+      (held[pkg][runs.get(pkg)!] - held[pkg][release]) * daysFrom[0] * deployment.criticality;
     const savedOn = keep((pkg) => {
       const current = runs.get(pkg)!;
       const sums = new Float64Array(input.packages[pkg].releases.length);
@@ -58,6 +74,7 @@ export function listRunners(input: PlannerInput, record: FeedRecord): Runner[] {
           if (covers[release] !== covers[current]) sums[release] += covers[current] ? weight : -weight;
         }
       }
+      for (let release = current + 1; release < sums.length; release++) sums[release] += later(pkg, release);
       return sums;
     });
     return {
@@ -67,6 +84,7 @@ export function listRunners(input: PlannerInput, record: FeedRecord): Runner[] {
       open: Array.from({ length: SCHEDULE_DAYS }, (_, ahead) => isOpen(deployment, input.day + ahead)),
       threats,
       saved: (pkg, release) => savedOn(pkg)[release],
+      later,
     };
   });
 }

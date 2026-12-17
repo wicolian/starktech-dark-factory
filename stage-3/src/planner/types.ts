@@ -8,6 +8,8 @@ export interface Requirement {
   pkg: number;
   from: number;
   until: number;
+  /** The range has an upper end, so releases still to come fall outside. */
+  capped: boolean;
 }
 
 /**

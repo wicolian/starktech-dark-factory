@@ -31,7 +31,7 @@ function randomFleet(pick: (n: number) => number): PlannerInput {
           requires: releases.flatMap((there, q) => {
             if (q === p || pick(3)) return [];
             const from = Math.min(r, there - 1);
-            return [{ pkg: q, from, until: from + 1 + pick(2) }];
+            return [{ pkg: q, from, until: from + 1 + pick(2), capped: false }];
           }),
         })),
       };
