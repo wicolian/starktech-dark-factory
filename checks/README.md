@@ -20,5 +20,9 @@ Full volume and scoring (heavy, one at a time):
     bash checks/stage-1/onecpu.sh STAGE_DIR DIR OUT_DIR          one CPU, client inside the Docker network, import time
     python3 checks/stage-1/faults.py STAGE_DIR SCRATCH_DIR       planted faults, every one must be caught
 
+Before a change to the planner is pushed, compare its plans with those of the last commit (under a minute a file, no container):
+
+    node checks/compare-plans/compare.ts origin/main stage-3 DIR/writes.jsonl      see checks/compare-plans/README.md
+
 `factory/checks/estimate.py` and the task's check tool need `httpx`, `pytest` and `playwright`: run them with a
 virtual environment made from the kickoff's `harness/requirements.txt`, not with the system python.

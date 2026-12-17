@@ -206,7 +206,7 @@ Measured with the planner of 7dd967c on a busy laptop, for the planner alone:
   The filling then took older releases (found by the optimizer). I had compared plans only on the hard fleet and three tuning
   quarters. Since 7dd967c an upgrade that may join alone needs no search.
 - With few slots, `anySet` is exact: compared with every combination on 10,000 small fleets.
-- Not measured here: the builder's fleet, which `stress.ts --scans 300` makes.
+- The builder's fleet, which `stress.ts --scans 300` makes, reaches neither bound in 180 plans: at most 2% of the steps for the fewest upgrades.
 
 ## Challenge to the stage 3 planner (designer)
 
