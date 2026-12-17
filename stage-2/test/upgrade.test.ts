@@ -30,7 +30,7 @@ type Client = Awaited<ReturnType<typeof fresh>>['client'];
 async function repeatsAll(client: Client): Promise<void> {
   for (const { path, caller, key, body, status, text } of stage1.writes) {
     const got = await client.raw('POST', path, TOKENS[caller], body, key);
-    assert.deepEqual(got, { status, text }, `${path} ${key}`);
+    assert.deepEqual([got.status, got.text], [status, text], `${path} ${key}`);
   }
 }
 

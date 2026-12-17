@@ -44,7 +44,7 @@ export class Client {
     return { status, body: text === '' ? null : JSON.parse(text) };
   }
 
-  /** The answer with its exact text. */
+  /** The answer with its content type and exact text. */
   async raw(method: string, path: string, token?: string, body?: unknown, key?: string | null) {
     const headers: Record<string, string> = {};
     if (token !== undefined) headers.Authorization = `Bearer ${token}`;
@@ -52,7 +52,7 @@ export class Client {
     if (method === 'POST' && sentKey !== null) headers['Idempotency-Key'] = sentKey;
     const text = typeof body === 'string' || body === undefined ? body : JSON.stringify(body);
     const answer = await fetch(this.#base + path, { method, headers, body: text });
-    return { status: answer.status, text: await answer.text() };
+    return { status: answer.status, type: answer.headers.get('content-type'), text: await answer.text() };
   }
 
   get(path: string, token = 'ops'): Promise<Got> {

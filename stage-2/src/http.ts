@@ -1,6 +1,7 @@
 import { createServer } from 'node:http';
 import type { IncomingMessage, Server } from 'node:http';
 import type { Caller, Role } from './auth.ts';
+import { dashboardPage } from './dashboard/index.ts';
 import { ApiError, invalid } from './errors.ts';
 import { signatureOf } from './idempotency.ts';
 import type { Answer } from './idempotency.ts';
@@ -31,6 +32,7 @@ type Route = { method: 'GET' | 'POST'; path: RegExp } & (
 
 const ROUTES: Route[] = [
   { method: 'GET', path: /^\/health$/, open: () => json(200, { status: 'ok' }) },
+  { method: 'GET', path: /^\/dashboard$/, open: () => ({ status: 200, ...dashboardPage() }) },
   {
     method: 'POST',
     path: /^\/_test\/reset$/,

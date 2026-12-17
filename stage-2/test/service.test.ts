@@ -57,6 +57,15 @@ test('health needs no token and other endpoints answer 401, 403 and 404', async 
   });
 });
 
+test('the dashboard page needs no token and is HTML', async () => {
+  const { client } = await fresh();
+  const page = await client.raw('GET', '/dashboard');
+  assert.equal(page.status, 200);
+  assert.equal(page.type, 'text/html; charset=utf-8');
+  assert.ok(page.text.includes('data-testid="dashboard-open"'));
+  assert.equal((await client.raw('GET', '/health')).type, 'application/json');
+});
+
 test('a write is checked for token, permission, path, body, key, day and state in that order', async () => {
   const { client } = await seeded();
   const path = '/deployments/d1/scans';
