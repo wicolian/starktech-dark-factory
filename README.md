@@ -11,7 +11,8 @@ Each stage folder is a complete service with its own `Dockerfile` and `RUN.md`.
 
 | Folder | What it holds | State |
 |---|---|---|
-| `stage-3/` | The newest. Adds requirements between packages, the top-level packages that bring a vulnerable one in, reading the fleet as it was on an earlier day, and taking over the state of a stage 1 or stage 2 service | verdict: **open** |
+| `stage-4/` | Work in progress: starts as a copy of `stage-3/` | not accepted yet |
+| `stage-3/` | The newest accepted one. Adds requirements between packages, the top-level packages that bring a vulnerable one in, reading the fleet as it was on an earlier day, and taking over the state of a stage 1 or stage 2 service | accepted by the judge seat at commit 041e436 |
 | `stage-2/` | Adds four package ecosystems, withdrawn releases, freezes, a dashboard, and taking over the state of a stage 1 service | accepted by the judge seat at commit 9c4291c |
 | `stage-1/` | HTTP API that tracks what deployments run, what they are exposed to, and the daily patch plan | accepted by the judge seat at commit 632686f |
 

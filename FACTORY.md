@@ -92,7 +92,8 @@ becomes a check and a line in `LEARNING.md`.
   refused write, later writes could fail too. Writes now go to an explicit position in the file.
 - **Faults planted on purpose.** The judge planted 19 faults in stage 1 and 59 in stage 2. The final
   probes caught all of them. On the way, two stage 2 faults got through, because no probe checked the
-  size of each page under a filter. One does now.
+  size of each page under a filter. One does now. In stage 3, 4 of the 21 faults in the decision logic got through
+  at first: after a change, the probe for the last search no longer reached it. Two new probes do, and all 21 are caught.
 - **A check that did not test what it claimed.** A restart under load was meant to replay a long
   history, but the kill landed after the state had been compacted. The file name gave it away, and
   the check was repeated earlier in the run.
@@ -117,7 +118,8 @@ becomes a check and a line in `LEARNING.md`.
 
 - **Five systems that stopped the service.** In stage 3, upgrades can require each other. Plans were fast for a
   fleet at full volume, yet a probe with 5 deployments and 30 tightly tied packages waited more than 10 seconds
-  for one plan. The search now has a bound on its work, and the judge's hardest cases are solved without reaching it.
+  for one plan. The search now has a bound on its work, and a simpler search takes over when it is spent. One limit is
+  left: on made-up fleets whose 300 systems all run different releases, a plan may leave an upgrade slot unused.
 - **The same defect in a larger form.** The owner of the fix also tried 300 equal deployments, which nobody had asked
   for: 19.6 s at first. The judge made it a probe, and that probe then failed on the fixed version, for another reason.
 - **A bound that changed ordinary plans.** The fix kept every plan the same on one full-volume fleet and on three sample
@@ -183,10 +185,10 @@ becomes a check and a line in `LEARNING.md`.
 
 | | Value |
 |---|---|
-| Time per stage | Stage 1: 41 minutes, 19:49 to 20:30. Stage 2: 40 minutes, 20:30 to 21:10. Stage 3: from 21:10, end **open**. Later stages: **at the end** |
+| Time per stage | Stage 1: 41 minutes, 19:49 to 20:30. Stage 2: 40 minutes, 20:30 to 21:10. Stage 3: 109 minutes, 21:10 to 22:59. Later stages: **at the end** |
 | Model spend per seat | **at the end**, from `usage.json` |
-| RETURNs per stage | Stages 1 and 2: none. Stage 3: **open**. Later stages: **at the end** |
-| Share of the starting policy's loss avoided, mean over 8 cases the judge chose | Stage 1: 57.3%, worst case 52.5%. Stage 2: 62.2%, worst case 53.7%. Stage 3: **open**. Later stages: **at the end** |
+| RETURNs per stage | Stages 1 to 3: none. In stage 3 the judge sent one defect back before the candidate was named, the slow plans for five systems. Later stages: **at the end** |
+| Share of the starting policy's loss avoided, mean over 8 cases the judge chose (in stage 3, 8 for each of the simulator's three profiles) | Stage 1: 57.3%, worst case 52.5%. Stage 2: 62.2%, worst case 53.7%. Stage 3: `standard` 70.9%, worst case 61.7%; `shared` 79.3%, worst 67.1%; `staggered` 80.7%, worst 69.8%. Later stages: **at the end** |
 
 Times come from the commits: from the setup commit, or the end of the stage before, to the recorded
 verdict. In stage 1, every endpoint was on the main branch after 12 minutes.
