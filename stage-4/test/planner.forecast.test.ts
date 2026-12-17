@@ -142,12 +142,22 @@ function candidatesOf(input: PlannerInput): Candidate[] {
   return listCandidates(input, listRunners(input, record), record);
 }
 
+/**
+ * What the upgrades save when they are carried out on one day. `first` also holds the chance that the
+ * team has stopped, and the upgrades are left for its next open day.
+ */
+function carriedOutOn(input: PlannerInput, { open, first }: Candidate['sameDays'][number], t: number): number {
+  const { goesOn } = listRunners(input, feedRecord(input))[0];
+  const next = open.indexOf(true, t + 1);
+  return (first[t] - (1 - goesOn[t]) * first[next]) / goesOn[t];
+}
+
 test('an upgrade made later also clears the advisories that arrive until then', () => {
   const input = fleet([3]);
-  const [{ sameDays: [{ first }] }] = candidatesOf(input);
+  const [{ sameDays: [days] }] = candidatesOf(input);
   const closed = costForecast(input, feedRecord(input))(0, 91);
-  assertClose(first[0], 3 * closed[0]);
-  const arrived = (t: number) => first[t] - 3 * closed[t];
+  assertClose(carriedOutOn(input, days, 0), 3 * closed[0]);
+  const arrived = (t: number) => carriedOutOn(input, days, t) - 3 * closed[t];
   assert.ok(arrived(1) > 0);
   assert.ok(arrived(2) > arrived(1));
 });
@@ -177,7 +187,7 @@ test('deployments open on the same days add up, others stay apart', () => {
   assert.deepEqual(sameDays.map(({ criticality }) => criticality).sort(), [5, 7]);
   const together = sameDays.find(({ criticality }) => criticality === 7)!;
   const alone = sameDays.find(({ criticality }) => criticality === 5)!;
-  assertClose(together.first[0] / 7, alone.first[0] / 5);
+  assertClose(carriedOutOn(input, together, 0) / 7, carriedOutOn(input, alone, 0) / 5);
   assert.deepEqual(alone.open.slice(0, 8), [true, false, false, false, false, false, false, true]);
 });
 

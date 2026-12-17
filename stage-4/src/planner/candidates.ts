@@ -157,29 +157,44 @@ function joins(input: PlannerInput, runner: Runner, releases: Moves): boolean {
 function bySameDays(runners: Runner[], releases: Moves, record: FeedRecord): SameDays[] {
   const groups = new Map<string, SameDays>();
   for (const runner of runners) {
-    const { open, criticality, runs } = runner;
+    const { open, criticality, goesOn } = runner;
     const key = open.map(Number).join('');
     let group = groups.get(key);
     if (!group) groups.set(key, (group = { open, criticality: 0, first: new Float64Array(SCHEDULE_DAYS) }));
     group.criticality += criticality;
-    for (const [pkg, release] of partOf(releases, runner)) {
-      const current = runs.get(pkg)!;
-      const threats = runner.threats(pkg);
-      const later = runner.later(pkg, release) / daysFrom[0];
+    const saved = savedByDay(runner, releases, record);
+    // On a day on which the team has stopped, the upgrades are left for the next open day.
+    let next = 0;
+    for (let t = SCHEDULE_DAYS - 1; t >= 0; t--) {
+      if (open[t]) group.first[t] += next = goesOn[t] * saved[t] + (1 - goesOn[t]) * next;
+    }
+  }
+  return [...groups.values()];
+}
+
+/** What the runner's part of the set saves when it is made on each of its open days. */
+function savedByDay(runner: Runner, releases: Moves, record: FeedRecord): Float64Array {
+  const { open, criticality } = runner;
+  const saved = new Float64Array(SCHEDULE_DAYS);
+  for (const [pkg, release] of partOf(releases, runner)) {
+    for (const { release: from, chance } of runner.mayRun(pkg)) {
+      if (from >= release) continue;
+      const later = runner.later(pkg, from, release) / daysFrom[0];
       // An advisory that covers both releases counts only when its fix is awaited.
-      const changed = threats.filter(({ covers, unfixed }) => covers[current] !== covers[release] || (covers[release] && unfixed));
+      const changed = runner.threats(pkg)
+        .filter(({ covers, unfixed }) => covers[from] !== covers[release] || (covers[release] && unfixed));
       for (let t = 0; t < SCHEDULE_DAYS; t++) {
         if (!open[t]) continue;
         let sum = record.arrivals[pkg] * t * daysFrom[t];
         for (const { covers, cost, unfixed } of changed) {
-          if (covers[current]) sum += cost[t];
+          if (covers[from]) sum += cost[t];
           if (covers[release]) sum -= cost[t] * (unfixed ? unfixed[t] : 1);
         }
-        group.first[t] += criticality * sum + later * daysFrom[t];
+        saved[t] += chance * (criticality * sum + later * daysFrom[t]);
       }
     }
   }
-  return [...groups.values()];
+  return saved;
 }
 
 /**
