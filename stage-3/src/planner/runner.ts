@@ -1,0 +1,78 @@
+import { fixDays } from '../risk.ts';
+import { costForecast, pendingFix } from './forecast.ts';
+import type { FeedRecord } from './record.ts';
+import { releasesOn, type Releases } from './requirements.ts';
+import { isOpen } from './rules.ts';
+import { SCHEDULE_DAYS } from './schedule.ts';
+import type { PlannerInput } from './types.ts';
+
+/** An advisory on a package, as it concerns one deployment. */
+export interface Threat {
+  covers: boolean[];
+  /** Expected cost from each day ahead to the horizon, per unit of criticality. */
+  cost: Float64Array;
+  /** Chance per day ahead that its named fix is not released yet, or null when none is awaited. */
+  unfixed: number[] | null;
+}
+
+/** A deployment as the planner weighs it. */
+export interface Runner {
+  deployment: number;
+  criticality: number;
+  runs: Releases;
+  /** Whether it can be upgraded on each coming day. */
+  open: boolean[];
+  /** The advisories on a package it runs, open on it or not. */
+  threats(pkg: number): Threat[];
+  /** What upgrading the package saves when made today; negative when the release is the worse one. */
+  saved(pkg: number, release: number): number;
+}
+
+/** Every deployment, in the order of the input. */
+export function listRunners(input: PlannerInput, record: FeedRecord): Runner[] {
+  const total = input.advisories.length;
+  const advisoriesOf: number[][] = input.packages.map(() => []);
+  input.advisories.forEach(({ pkg }, index) => {
+    if (pkg >= 0) advisoriesOf[pkg].push(index);
+  });
+  const unfixed = input.advisories.map((_, index) => pendingFix(input, index, record));
+  const cost = costForecast(input, record);
+  const fixByOf = new Map(input.exposures.map((x) => [x.deployment * total + x.advisory, x.fixBy]));
+
+  return input.deployments.map((deployment, d) => {
+    const runs = releasesOn(deployment);
+    const threats = keep((pkg) =>
+      advisoriesOf[pkg].map((index) => {
+        const { covers, severity } = input.advisories[index];
+        const fixBy = fixByOf.get(d * total + index) ?? input.day + fixDays(severity);
+        return { covers, cost: cost(index, fixBy), unfixed: unfixed[index] };
+      }),
+    );
+    const savedOn = keep((pkg) => {
+      const current = runs.get(pkg)!;
+      return input.packages[pkg].releases.map((_, release) => {
+        let sum = 0;
+        for (const { covers, cost } of threats(pkg)) sum += cost[0] * (Number(covers[current]) - Number(covers[release]));
+        return sum * deployment.criticality;
+      });
+    });
+    return {
+      deployment: d,
+      criticality: deployment.criticality,
+      runs,
+      open: Array.from({ length: SCHEDULE_DAYS }, (_, ahead) => isOpen(deployment, input.day + ahead)),
+      threats,
+      saved: (pkg, release) => savedOn(pkg)[release],
+    };
+  });
+}
+
+/** Works a package's value out the first time it is asked for. */
+function keep<T>(make: (pkg: number) => T): (pkg: number) => T {
+  const known = new Map<number, T>();
+  return (pkg) => {
+    let value = known.get(pkg);
+    if (value === undefined) known.set(pkg, (value = make(pkg)));
+    return value;
+  };
+}

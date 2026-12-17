@@ -355,3 +355,35 @@ test('baseline adds a set only when no single upgrade is left, and walks again a
   input.slots = 3;
   assert.deepEqual(baselinePlan(input), [{ deployment: 0, pkg: 3, release: 1 }]);
 });
+
+test('policy prefers the set that serves several deployments in the same slots', () => {
+  const input = clients();
+  for (const pkg of input.packages) pkg.sharesSlot = true;
+  input.packages.push({ ...input.packages[1], name: 'other' });
+  input.advisories.push({ ...advisory('A2', [true, false, false], 60), pkg: 3 });
+  const [client] = input.deployments;
+  input.deployments = [0, 1, 2, 3].map((i) => ({ ...client, id: `d${i}` }));
+  input.deployments.push({ ...client, id: 'd4', runs: [{ pkg: 3, release: 0 }] });
+  input.exposures = input.deployments.map((_, deployment) => ({ deployment, advisory: deployment === 4 ? 1 : 0, openedDay: 0, fixBy: 90 }));
+  const upgraded = () => new Set(policyPlan(input).map(({ deployment }) => deployment));
+  // 4 times 50 for three slots against 60 for one.
+  assert.deepEqual(upgraded(), new Set([0, 1, 2, 3]));
+  // With one deployment to serve, three slots are dear for what they save.
+  input.exposures = input.exposures.slice(3);
+  input.deployments = input.deployments.map((d, i) => (i < 3 ? { ...d, windows: [1] } : d));
+  assert.ok(upgraded().has(4));
+});
+
+test('policy takes free upgrades in a slot it uses, but none that makes a deployment worse', () => {
+  const input = fleet();
+  input.packages[0].sharesSlot = true;
+  input.slots = 1;
+  input.advisories = [advisory('A1', [true, false, false], 50), advisory('A2', [false, false, true], 40)];
+  input.advisories[1].covers = [false, true, false];
+  input.exposures = [{ deployment: 0, advisory: 0, openedDay: 0, fixBy: 90 }];
+  input.deployments[1].runs[0].release = 1;
+  assert.deepEqual(policyPlan(input).map(({ deployment }) => deployment), [0, 1]);
+  input.advisories[1].covers = [false, false, true];
+  input.packages[0].releases[1].yanked = true;
+  assert.deepEqual(policyPlan(input).map(({ deployment }) => deployment), [0]);
+});

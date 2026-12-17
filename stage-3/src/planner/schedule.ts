@@ -21,8 +21,10 @@ export interface SameDays {
   first: Float64Array;
 }
 
-/** Upgrades that take one slot together on each day they are made. */
+/** Upgrades that are made together, on one day or on several. */
 export interface Job {
+  /** The slots they take on each day they are made. */
+  slots: number;
   sameDays: SameDays[];
   /**
    * `again[s][t]`: what bringing the package up to date `t` days ahead saves when it was last done
@@ -42,16 +44,14 @@ export function expectedSlots(day: number, slots: number, history: { day: number
 
 /**
  * Prices each coming day's slots so that demand meets supply: every job asks for the days that
- * save more than their price, and prices rise on crowded days and fall on quiet ones.
+ * save more than their slots cost, and prices rise on crowded days and fall on quiet ones.
  */
 export function slotPrices(jobs: Job[], slots: number[]): Float64Array {
   const supply = slots.reduce((sum, n) => sum + n, 0);
-  const best = jobs.map((job) => Math.max(...extraSaved(job, 0))).sort((a, b) => b - a);
-  const start = best[Math.min(best.length - 1, Math.floor(supply))] ?? 1;
-  const prices = new Float64Array(slots.length).fill(Math.max(1, start));
+  const prices = new Float64Array(slots.length).fill(Math.max(1, startPrice(jobs, supply)));
   for (let round = 0; round < ROUNDS; round++) {
     const demand = new Float64Array(slots.length);
-    for (const job of jobs) for (const t of place(job, prices, 0).days) demand[t]++;
+    for (const job of jobs) for (const t of place(job, prices, 0).days) demand[t] += job.slots;
     const step = FIRST_STEP / (1 + round / STEP_HALVES_AFTER);
     for (let t = 0; t < prices.length; t++) {
       const excess = Math.min(1, demand[t] / Math.max(1, slots[t]) - 1);
@@ -61,13 +61,25 @@ export function slotPrices(jobs: Job[], slots: number[]): Float64Array {
   return prices;
 }
 
+/** What the last of the jobs saves per slot when each is made once and the best come first. */
+function startPrice(jobs: Job[], supply: number): number {
+  const best = jobs.map((job) => ({ slots: job.slots, perSlot: Math.max(...extraSaved(job, 0)) / job.slots }));
+  best.sort((a, b) => b.perSlot - a.perSlot);
+  let used = 0;
+  for (const { slots, perSlot } of best) {
+    used += slots;
+    if (used > supply) return perSlot;
+  }
+  return best.at(-1)?.perSlot ?? 1;
+}
+
 /** What is lost when the job is not done today: the best schedule that includes today less the best without. */
 export function costOfWaiting(job: Job, prices: Float64Array): number {
   return place(job, prices, 1, [0]).value - place(job, prices, 1).value;
 }
 
 /**
- * Adds days to those already `taken`, each time the one that saves the most above its price, until
+ * Adds days to those already `taken`, each time the one that saves the most above the price of its slots, until
  * none does. `value` is what all the days save, less the prices of the added ones.
  */
 function place(job: Job, prices: Float64Array, from: number, taken: number[] = []): { days: number[]; value: number } {
@@ -84,8 +96,8 @@ function place(job: Job, prices: Float64Array, from: number, taken: number[] = [
     let best = -1;
     let gain = 0;
     for (let t = from; t < SCHEDULE_DAYS; t++) {
-      if (extra[t] - prices[t] > gain) {
-        gain = extra[t] - prices[t];
+      if (extra[t] - job.slots * prices[t] > gain) {
+        gain = extra[t] - job.slots * prices[t];
         best = t;
       }
     }

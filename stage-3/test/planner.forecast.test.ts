@@ -2,9 +2,10 @@
 // simple arithmetic, never from what the planner answers, so a better estimate does not break them.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { listCandidates } from '../src/planner/candidates.ts';
+import { listCandidates, type Candidate } from '../src/planner/candidates.ts';
 import { HORIZON, costForecast } from '../src/planner/forecast.ts';
 import { feedRecord } from '../src/planner/record.ts';
+import { listRunners } from '../src/planner/runner.ts';
 import { SCHEDULE_DAYS, costOfWaiting, expectedSlots, type Job } from '../src/planner/schedule.ts';
 import type { PlannerInput } from '../src/planner/types.ts';
 
@@ -78,7 +79,7 @@ test('the schedule fits in the bits that hold its days, and in the days that hav
 /** A job open today and tomorrow. It saves 10 when first done on either day. */
 function twoDayJob(again: Float64Array[] | null): Job {
   const open = Array.from({ length: SCHEDULE_DAYS }, (_, t) => t < 2);
-  return { sameDays: [{ open, criticality: 2, first: Float64Array.from(open, (is) => (is ? 10 : 0)) }], again };
+  return { slots: 1, sameDays: [{ open, criticality: 2, first: Float64Array.from(open, (is) => (is ? 10 : 0)) }], again };
 }
 
 test('waiting loses what a second visit would have added, and nothing when there is only one visit', () => {
@@ -135,9 +136,15 @@ test('the backlog of day 0 does not count as the pace of new advisories', () => 
 
 // What an upgrade saves on each coming day
 
+/** The candidates of a fleet whose exposures to the first advisory are all open. */
+function candidatesOf(input: PlannerInput): Candidate[] {
+  const record = feedRecord(input);
+  return listCandidates(input, listRunners(input, record), record);
+}
+
 test('an upgrade made later also clears the advisories that arrive until then', () => {
   const input = fleet([3]);
-  const [{ sameDays: [{ first }] }] = listCandidates(input);
+  const [{ sameDays: [{ first }] }] = candidatesOf(input);
   const closed = costForecast(input, feedRecord(input))(0, 91);
   assertClose(first[0], 3 * closed[0]);
   const arrived = (t: number) => first[t] - 3 * closed[t];
@@ -146,19 +153,19 @@ test('an upgrade made later also clears the advisories that arrive until then', 
 });
 
 test('a later visit clears what arrived since the one before', () => {
-  const [{ again }] = listCandidates(fleet([1], true));
+  const [{ again }] = candidatesOf(fleet([1], true));
   assert.ok(again);
   assert.ok(again[1][2] > 0);
   assert.ok(again[0][2] > again[1][2], 'two days of advisories against one');
   assert.equal(again[2][2], 0);
-  assert.equal(listCandidates(fleet([1]))[0].again, null, 'a plain package has no slot to share');
+  assert.equal(candidatesOf(fleet([1]))[0].again, null, 'a plain package has no slot to share');
 });
 
 test('a later visit brings a named fix that may have been released since the one before', () => {
   const saved = (fixed: string | null) => {
     const input = fleet([1], true);
     input.advisories.push(advisory('A2', { ranges: [{ introduced: null, fixed }] }));
-    return listCandidates(input)[0].again![0][5];
+    return candidatesOf(input)[0].again![0][5];
   };
   assert.ok(saved('1.2.0') > saved(null));
 });
@@ -166,7 +173,7 @@ test('a later visit brings a named fix that may have been released since the one
 test('deployments open on the same days add up, others stay apart', () => {
   const input = fleet([3, 4, 5], true);
   input.deployments[2].windows = [0];
-  const [{ sameDays }] = listCandidates(input);
+  const [{ sameDays }] = candidatesOf(input);
   assert.deepEqual(sameDays.map(({ criticality }) => criticality).sort(), [5, 7]);
   const together = sameDays.find(({ criticality }) => criticality === 7)!;
   const alone = sameDays.find(({ criticality }) => criticality === 5)!;
