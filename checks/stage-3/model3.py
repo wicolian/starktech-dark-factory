@@ -127,14 +127,15 @@ class Model(model2.Model):
         def good(q, k, o, m):
             return all(x != o or idle(q, k) and idle(o, m) or fits(o, rng, m) for x, rng in rule[q, k]) and \
                 all(x != q or idle(q, k) and idle(o, m) or fits(q, rng, k) for x, rng in rule[o, m])
-        todo = set(mine)
-        while todo:
-            o = todo.pop()
-            for q in links[o]:
-                left = [k for k in dom[q] if any(good(q, k, o, m) for m in dom[o])]
-                if len(left) < len(dom[q]): dom[q] = left; todo.add(q)
-                if not left: return None
-        return dom
+        def narrow(dom, todo):
+            while todo:
+                o = todo.pop()
+                for q in links[o]:
+                    left = [k for k in dom[q] if any(good(q, k, o, m) for m in dom[o])]
+                    if len(left) < len(dom[q]): dom[q] = left; todo.add(q)
+                    if not left: return None
+            return dom
+        return narrow(dom, set(mine)), narrow
 
     def fits(self, q, k, rng):
         x = (q[0], k, rng["introduced"], rng["fixed"])
@@ -145,26 +146,23 @@ class Model(model2.Model):
 
     def sets(self, dep, day, ups, p, adv, taken, left, most=99):
         """Yields sets {package: key} that close adv on p, may join ups (the deployment's upgrades so far) and need at most
-        `left` slots beyond `taken`. Only forced upgrades are added, so every allowed set contains one that is yielded."""
+        `left` slots beyond `taken`. Only forced upgrades are added, so every allowed set contains one that is yielded, or needs as many slots as one."""
         if not self.allowed(dep, p, day): return
-        dom = self.domains(dep, day, ups, p, adv)
-        if dom is None: return
-        cost = lambda new: len({(q, k, dep if q[0] == "plain" else None) for q, k in new.items()} - taken)
-        dead = set()
-        def go(new):
-            mark = frozenset(new.items())
-            if mark in dead or len(new) > most or cost(new) > left: return
-            dead.add(mark); self.looked += 1
+        whole, narrow = self.domains(dep, day, ups, p, adv)
+        if whole is None or not all(whole.values()): return
+        price = lambda q, k: (q, k, dep if q[0] == "plain" else None) not in taken
+        def go(new, dom):
+            """dom: what is left beside `new`. A package that cannot stay has to move, and takes its cheapest choice at least."""
+            self.looked += 1
             if self.looked > 2_000_000: raise RuntimeError("reference model: the search for a set is too long")
-            b = self.broken(dep, {**ups, **new})
-            if b is None: yield dict(new); return
-            who, q, rng = b
-            if q not in self.deps[dep]["runs"]: return
-            for x in (who, q):
-                if x not in ups and x not in new:
-                    for k in dom[x]:
-                        if k is not None: yield from go({**new, x: k})
-        for k in dom[p]: yield from go({p: k})
+            must = [q for q in dom if q not in ups and q not in new and None not in dom[q]]
+            if len(new) + len(must) > most or sum(price(q, k) for q, k in new.items()) + sum(min(price(q, k) for k in dom[q]) for q in must) > left: return
+            if not must: yield dict(new); return
+            x = min(must, key=lambda q: len(dom[q]))
+            for k in dom[x]:
+                less = narrow({**dom, x: [k]}, {x})
+                if less is not None: yield from go({**new, x: k}, less)
+        yield from go({}, whole)
 
     looked = 0
 

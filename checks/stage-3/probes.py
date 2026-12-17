@@ -306,6 +306,18 @@ def tight_sets():
     if slow: raise Fail("section 2, per-request timeout 1 s: POST /plans took\n      " + "\n      ".join(slow))
 
 
+@probe("Plans, rules 3 and 4 exactly, few slots: many deployments on different releases of 8 packages tied tightly, so that the quick searches run out")
+def tight_few_slots():
+    for n in range(ARGS.rounds):
+        r = random.Random(f"{ARGS.seed}-few-{n}"); e = r.choice(ECOS); v = lambda i: f"1.{i}.0" if e in ("plain", "wren") else f"1.{i}"; releases, width, count = r.choice(((9, 4, 3), (12, 5, 3), (12, 4, 2), (14, 6, 4)))
+        system = tight_system(r, e, 8, releases, width, count, r.choice((.1, .2, .35))); s = scene(); names = sorted({p for p, _ in system})
+        s.reset(world(deployments=[{"deployment_id": f"d{i:03}", "team_id": "t1", "criticality": r.randint(1, 5), "windows": list(range(7))} for i in range(30)]))
+        for (p, i), rs in sorted(system.items(), key=lambda x: (x[0][1], x[0][0])): s.rel(e, p, v(i), [{"package": o, "range": {"introduced": v(a), "fixed": v(b)}} for o, a, b in rs])
+        for p in names: s.adv(f"A-{p}", e, p, (None, v(r.randint(1, releases // 2))))
+        for d in s.m.deps: s.scan(d, [(e, p, v(r.choice([0, 0, 0, 1, 1, 2, 3]))) for p in names if r.random() < .95])
+        for day, slots in enumerate((2, 3, 4, 5, 6, 8, r.randint(8, 12), 1000)): s.plan(day, slots)
+
+
 def maze(e, pairs, ring, last):
     """p00 needs a chain of pairs, then a ring. Of two that stand side by side in a pair or the ring one has to be low and one high:
     a ring of odd length has no answer, though every single requirement can be met, and every pair doubles the ways to find that out.

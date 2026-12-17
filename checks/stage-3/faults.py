@@ -32,7 +32,7 @@ for n, f, o, w, p in two.FAULTS:
     if n in MOVED:
         if MOVED[n] is None: continue
         f, o, w = MOVED[n]
-    older.append((n, f, o, w, ",".join(x if x[:3] in ("s1_", "ui:") else "s2_" + x for x in p.split(",")) + (",plan_fleets3,fuzz3" if n.startswith("plan") else "")))
+    older.append((n, f, o, w, ",".join(x if x[:3] in ("s1_", "ui:") else "s2_" + x for x in p.split(",")) + (",plan_fleets3,fuzz3,tight_few_slots" if n.startswith("plan") else "")))
 
 FAULTS = [
     ("eleven requirements accepted", "wire.ts", "requires.length > 10", "requires.length > 11", "requires_record"),
@@ -56,6 +56,13 @@ FAULTS = [
     ("rule 4: only single upgrades fill up", "planner/policy.ts", "      if (!set) continue;", "      if (!set || set.size > 1) continue;", "example,plan_fleets3"),
     ("a free upgrade breaks a requirement", "planner/policy.ts", "if (plan.allows(deployment, upgrade)) plan.add(deployment, upgrade);", "plan.add(deployment, upgrade);", "plan_fleets3"),
     ("a part of a set goes alone", "planner/policy.ts", "if (part.size > 0 && plan.allows(deployment, part))", "if (part.size > 0)", "plan_fleets3"),
+    ("any set: ignores the slots", "planner/sets.ts", "if (answer && slotsFor(answer, solver.costOf) > free) {", "if (false as boolean) {", "tight_few_slots,longer_on_taken"),
+    ("any set: gives up when the first one needs too many slots", "planner/sets.ts", "    answer = possible && solve(solver, possible, everyPackage, free, true);", "    answer = null;", "tight_few_slots"),
+    ("any set: none for the wrong releases", "planner/sets.ts", "for (const release of targets) if (release > current) drop(left, offset, release);", "for (let release = current + 1; release < fleet.packages[wanted].releases; release++) drop(left, offset, release);", "tight_few_slots"),
+    ("any set: the answer of another plan of the deployment", "planner/sets.ts", "`${textOf(planned)}|${pkg}|${targets.join(' ')}`", "`${pkg}|${targets.join(' ')}`", "tight_few_slots,tight_sets"),
+    ("any set: deployments share by their packages only", "planner/sets.ts", "runs.map(({ pkg, release }) => `${pkg}/${release}`).join(' ');\n    fleet", "runs.map(({ pkg }) => `${pkg}`).join(' ');\n    fleet", "plan_fleets3,tight_few_slots"),
+    ("any set: parts that bear on each other solved apart", "planner/sets.ts", "if (left & ~fits[release * b.words + w]) return false;", "if (!(left & fits[release * b.words + w])) return false;", "tight_few_slots,tight_sets,no_set"),
+    ("no bound on the search for the fewest", "planner/sets.ts", "const FEWEST_STEPS = 30_000;", "const FEWEST_STEPS = 3_000_000_000;\n(globalThis as any).NONE = 0;", "tight_sets"),
     ("as_of: the start of the day", "history.ts", "this.#days[i] > day", "this.#days[i] >= day", "past,past_live"),
     ("as_of: a second change on one day is lost", "history.ts", "this.#values[this.#values.length - 1] = value;\n", "", "past,past_live"),
     ("as_of: exploited as of now", "state.ts", "return exploitedDay !== null && exploitedDay <= day;", "return exploitedDay !== null;", "past,past_live"),
@@ -74,7 +81,7 @@ FAULTS = [
     ("stage 2 answers repeated with requires", "service.ts", " : index < stage2End ? stage2Form : undefined", " : undefined", "stage2_import"),
     ("a stage 1 document opens the past", "service.ts", "if (stage < 3) history.push", "if (stage === 2) history.push", "stage1_import3"),
     ("the past opens again with the next document", "service.ts", "const history = [...lines];", "const history = lines.filter((line) => line !== AFTER_STAGE_2);", "stage2_import"),
-    ("kept positions miss a release", "state.ts", "          requires: requires.map(({ package: required, from, until }) => ({", "          requires: " + KEPT("requires", "requires.map((r) => ({ ...r }))") + ".map(({ package: required, from, until }: any) => ({", "plan_fleets3,fuzz3"),
+    ("kept positions miss a release", "state.ts", "          requires: requires.map(({ package: required, range, from, until }) => ({", "          requires: " + KEPT("requires", "requires.map((r) => ({ ...r }))") + ".map(({ package: required, range, from, until }: any) => ({", "plan_fleets3,fuzz3"),
     ("DOCKER stage 2 documents forget their day in a restart", "service.ts", "this.#journal.replace(history.join('\\n'));", "this.#journal.replace(history.filter((line) => line !== AFTER_STAGE_2).join('\\n'));", "stage2_import"),
 ] + older
 
