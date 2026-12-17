@@ -72,8 +72,10 @@ function quarter(seed: number, { share, late, stop, silent }: World) {
   const { hidden, goesOn } = carriedOut(input as any);
   let asked = 0, believed = 0, done = 0, going = 0, goingTrue = 0, square = 0;
   for (let d = 0; d < n; d++) {
-    for (const [pkg, { release, chance }] of hidden[d]) {
-      if (known[d][pkg] >= release) continue;
+    const open = new Map<number, number>();                           // what plans asked of it since its last scan, that day included
+    for (const plan of history) if (plan.day >= last[d]) for (const u of plan.upgrades) if (u.deployment === d && u.release > known[d][u.pkg]) open.set(u.pkg, u.release);
+    for (const [pkg, release] of open) {
+      const chance = hidden[d].get(pkg)?.chance ?? 0;
       const is = truth[d][pkg] >= release ? 1 : 0;
       asked++; believed += chance; done += is; square += (chance - is) ** 2;
     }
@@ -87,12 +89,15 @@ const ROWS: [string, World][] = [0.5, 0.75, 0.9, 1].flatMap((share): [string, Wo
   [`carried out ${share}, half of the scans late`, { share, late: 0.5, stop: 0, silent: 0 }],
   [`carried out ${share}, teams stop`, { share, late: 0.1, stop: 0.02, silent: 0 }],
   [`carried out ${share}, scanner silent for 4 days`, { share, late: 0.1, stop: 0, silent: 4 }],
+  [`carried out ${share}, scanner silent for 20 days`, { share, late: 0.1, stop: 0, silent: 20 }],
 ]);
 let bad = 0;
 for (const [name, world] of ROWS) {
   const all = Array.from({ length: QUARTERS }, (_, i) => quarter(8100 + i, world));
   const sum = (key: string) => all.reduce((a, x) => a + (x as any)[key], 0);
-  const believed = sum('believed') / sum('asked'), done = sum('done') / sum('asked'), far = Math.abs(believed - done) > BAR;
+  const believed = sum('believed') / sum('asked'), done = sum('done') / sum('asked');
+  // no scan is later than 14 days, so after 20 silent days only the belief about the teams has a bar
+  const far = Math.abs(sum('going') - sum('goingTrue')) / QUARTERS > BAR || (world.silent <= 14 && Math.abs(believed - done) > BAR);
   if (far) bad++;
   console.log(`${far ? 'FAR ' : 'ok  '} ${name.padEnd(46)} without an answer ${String(sum('asked')).padStart(5)}  believed done ${believed.toFixed(2)}  done ${done.toFixed(2)}  error ${(sum('square') / sum('asked')).toFixed(3)}  teams going: believed ${(sum('going') / QUARTERS).toFixed(2)} true ${(sum('goingTrue') / QUARTERS).toFixed(2)}`);
 }
