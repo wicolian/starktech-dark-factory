@@ -205,6 +205,61 @@ of stage 4. `transfer.ts` is easy to follow. Item 1 is the proposed first commit
 7. **`history.ts` is not the history.** It holds `Timeline`, while "history" elsewhere means the lines of journal and export, which are also
    called records and entries. `timeline.ts` would say what it is.
 
+## How much loss is left to win: stage 4 (designer)
+
+Measured offline with the planner before edccc93, on tuning seeds only. Not held out. Seed 1310 was the worst
+tuning quarter in every profile: a score of 51.6 in standard, 58.2 in shared, 58.7 in staggered, 55.7 in interrupted.
+
+**Where seed 1310 loses,** in % of the loss. A day on which the deployment is closed keeps the reason of its last open day.
+
+| Cause | standard | shared | staggered | interrupted |
+|---|---|---|---|---|
+| No slot left that day | 77.7 | 78.3 | 80.0 | 77.9 |
+| Waiting for its first window, or a freeze | 10.6 | 13.3 | 12.3 | 12.0 |
+| Requirements: no allowed set, even with free slots | 6.8 | 4.2 | 3.7 | 3.7 |
+| Upgrade failed | 2.7 | 2.0 | 1.8 | 1.7 |
+| No release fixes it | 2.1 | 2.0 | 1.9 | 1.9 |
+| Whole team out | – | – | – | 2.6 |
+| Service not told yet (late scan) | 0.1 | 0.3 | 0.3 | 0.3 |
+| Accepted before, came back | 0.1 | 0.1 | 0.1 | 0.1 |
+
+The plans use 1,300 to 1,305 of the 1,320 slots. So what matters is which exposure gets a slot.
+
+**Wider sets of upgrades.** On day 60 of standard 1310, 52 deployments still had one exploited advisory, and most of them needed
+5 to 8 upgrades at once; the planner looks at sets of up to 5. Tried: up to 10 upgrades, 60 sets instead of 20, 20,000 and
+4 million steps instead of 5,000 and 1 million.
+
+| Profile | Pairs | Gain in points | Standard error |
+|---|---|---|---|
+| shared | 25 | +0.40 | 0.15 |
+| staggered | 24 | +0.37 | 0.15 |
+| standard | 19 | +0.30 | 0.19 |
+| interrupted | 29 | 0.00 | 0.12 |
+| **all** | **97** | **+0.26** | **0.08** |
+
+- **How the pairs were made:** both planners play the same quarter with the same draws of failed upgrades, late scans and
+  acceptances, and the draws differ from pair to pair. Seeds 1301 to 1312, one to three draws for each seed and profile. The
+  run was planned with four draws and stopped at 97 of 192 pairs, because the machine was needed.
+- **Three seeds carry the gain:** 1306, 1307 and 1310 gain 1.16 ± 0.21, the other nine 0.01 ± 0.05. They were picked out after the
+  results were known. The limits had also been chosen on 1310; without that seed the gain is 0.15 ± 0.06.
+- **Decision (lead, 23:36): the limits stay.** The gain is small, comes from a quarter of the seeds, and the plan times of wider sets at
+  full volume on one CPU are not measured.
+
+**Three counterexamples that did not hold up.** On one day the plan got a set of 7 or 8 upgrades that the planner does not consider.
+In the quarter's own draw each looked like a clear gain. Over 16 other draws none is clear:
+
+| Day, deployment | Own draw | 16 draws, change of the loss |
+|---|---|---|
+| 60, d005 | −1.03 M | −0.31 ± 0.23 M |
+| 32, d001 | −1.82 M | −0.57 ± 0.54 M |
+| 25, d005 | −3.20 M | −0.61 ± 0.76 M |
+
+Random allowed sets on the same day moved the loss just as far: −0.81, −1.79 and −1.80 M on day 60, +1.82, −3.19 and +1.16 M on
+day 25. One changed upgrade shifts which later ones fail. So two planners are compared over several draws, never over one.
+
+**Left to win:** a cheaper search for sets of 6 to 10 upgrades, for example one that follows the requirements outward from the
+package to fix instead of trying combinations by size.
+
 ## How much loss is left to win: stage 3 (builder)
 
 Mean losses in millions on sample quarters 531 to 536 of three worlds, played offline with the planner of 792968d. Each row below the planner changes one thing and keeps the rest.

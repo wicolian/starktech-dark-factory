@@ -128,6 +128,12 @@ becomes a check and a line in `LEARNING.md`.
 - **Waiting behind a slow plan.** New clients waited up to 0.4 s longer than connected ones after a long plan. The service
   now answers one request per turn. The slowest answer fell from 730 to 266 ms, for about 14% fewer answers per second.
 
+- **A finding withdrawn by its author.** In stage 4 the designer reported a day on which another plan would have lost
+  less, and limits that seemed to cost 3.5 points. The lead made it the next experiment. The designer then changed the same day at
+  random, as a control, and the loss moved just as far. The finding was withdrawn four minutes after it was sent, before anyone had
+  built on it. Over 97 paired runs the gain was 0.26 points, and the limits stayed. Since then, two versions are compared over
+  several draws of luck, with an error bar.
+
 ## Design choices and what they cost
 
 | Choice | Why | Cost |
@@ -165,6 +171,9 @@ becomes a check and a line in `LEARNING.md`.
   on the interface first, and let one seat push to the file.
 - **A speed finding was closed too early.** It was checked on 15 of 180 days. On all of them the slowest plan took almost
   three times as long. Close it only on the full file.
+- **Table runs and timing runs shared one laptop.** In stage 4 two seats compared planners while a third measured speed, and its first
+  numbers came from a machine under heavy load. Both seats then stopped everything until the timing was done. Long runs should
+  save each result at once and be able to pause.
 - **A probe asked for more than the text.** It happened twice, and each time a seat spent time on a defect that was none.
   Quote the sentence that a finding breaks before sending it.
 
@@ -178,6 +187,7 @@ becomes a check and a line in `LEARNING.md`.
 | Stop counting cost at an assumed end date | It scored higher, but the requirements give no such date |
 | Upgrade more systems for free when they share a slot (stage 2) | About 0.5 points better, but a reader of the plan could not see why those systems change |
 | Visit each shared group only once (stage 2) | The score fell from about 62 to 42 |
+| Look at larger sets of upgrades (stage 4) | 0.26 points better on average, from three of 12 quarters, and the time it costs at full volume was not measured |
 | Charge a set of upgrades for the problems it makes impossible to fix later (stage 3) | On tiny fleets 0.9% above the best possible loss instead of 2.9%, but no gain in 18 full quarters, and the slowest plans took over a second |
 | Halve the search work again (stage 3) | The worst quarter fell by up to 1 point |
 
