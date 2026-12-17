@@ -178,32 +178,62 @@ Work for later.
   `test/planner.growing.test.ts` covers reuse and bounds. A planted fault it cannot catch: a reused answer that ignores
   the number of free slots, because while a plan only grows that changes nothing.
 
-Open: the builder's read of `state.ts`, `history.ts`, `service.ts` and `transfer.ts` (041e436) as a new developer, for the start
-of stage 4. `transfer.ts` is easy to follow. Item 1 is the proposed first commit: it only moves code, so every answer, plan and export must stay the same.
+- Done: the builder's read of `state.ts`, `history.ts`, `service.ts` and `transfer.ts` of stage 3 (041e436), in the first commits of
+  stage 4. `state.ts` is split into `packages.ts`, `exposures.ts`, `views.ts`, `planner-input.ts` and itself, `service.ts` gave `replay.ts`
+  and `writes.ts` away, and positions of releases move in one place, `addRelease`. Two small items are left, see "Open gaps".
 
-1. **`state.ts` does four jobs in 592 lines:** what is stored, writes, what reads show, and the planner's input. The split:
+## Open gaps
 
-   | File | Holds |
-   |---|---|
-   | `packages.ts` (new) | Packages, releases, requirements and advisories; everything that keeps release positions right |
-   | `exposures.ts` (new) | `Exposure` and `Standing`; what opens or closes with a scan or an advisory |
-   | `views.ts` (new) | The JSON of advisories, deployments, exposures and the summary, as functions that change nothing |
-   | `planner-input.ts` (new) | `#plannerInput`, and from the plan back to ids and versions (`#decide`) |
-   | `state.ts` | `Fleet`: finds things, checks and prepares writes, knows which days can be read |
+What is known and not closed in the four stages. Stage 4 stands at 3f9cf90, with the planner of cbec003 under review; its verdict may change a line.
 
-2. **Release positions are kept right in three places.** A new release shifts `position`, the `covers` of each advisory and the
-   `from` and `until` of each requirement, while `publish` and `#require` build the same data from nothing. A fourth list that
-   is forgotten there gives wrong answers without an error. In `packages.ts` this becomes one function.
-3. **The past is kept in two ways.** A deployment has a `Timeline`; an advisory has `exploitedDay`, compared with the day asked for.
-   Freezes, yanks and plans have no past at all, because nothing reads it. No comment says which way a new field should take.
-4. **Two rules of `Fleet` are kept only by its caller.** Days must not go back, which `Timeline.set` relies on, and `accept` must follow
-   every `commit`, or the summary is an old one. `service.ts` does both. `Fleet` could do the second itself.
-5. **The comment on `PreparedWrite` is not exact.** It says nothing has changed before `commit`, but `scan` already fills `installed`.
-   That does no harm: it only remembers how a known release was written.
-6. **`service.ts` has the running service and the rebuilding from history in one file.** `replay`, the `upgraded` lines and the forms of older answers
-   grow with every stage and belong in a `replay.ts`. The first of those lines carries no number, the second carries 2.
-7. **`history.ts` is not the history.** It holds `Timeline`, while "history" elsewhere means the lines of journal and export, which are also
-   called records and entries. `timeline.ts` would say what it is.
+**Answers and operation**
+
+| Gap | Stage | Evidence | Who would notice | To close it |
+|---|---|---|---|---|
+| An import blocks every other request while it runs | all | 6.9 s on the builder's stage 4 fleet, one CPU, 64bcb2c, `stress.ts --scans 300`; the limit for the import itself is 10 s | Anyone who reads during an import: the answer comes after it, so later than 1 s | Replay the document in slices between requests, or in a worker thread |
+| Memory during an import: old and new state side by side | 4 | Peak 1.86 GiB of 3 on the builder's fleet (64bcb2c), 1.52 and 1.10 GiB on the judge's two (3f9cf90); goal 1.6 | Whoever runs it with less than 2 GiB | Drop the old state first, which gives up that a refused document changes nothing, or a smaller form of the history |
+| An acknowledged write survives a killed process or container, not a power cut | all | `journal.ts` syncs snapshots, not each record; by decision (19:59 designer) | An operator whose machine loses power: the last writes may be missing | One `fsync` for all writes that wait, and a new measurement of the answer times |
+| New connections freeze for 1 to 6 s on a Mac outside a container | 4 | 66 connections waited 3.9 to 5.9 s to connect; none of four container runs had a freeze | Who runs `stress.ts` against a service started directly on a Mac | Nothing in the service. Measure in a container. That closed connections pile up in macOS is likely, not tested |
+| The dashboard shows the first 50 exposures and cannot turn the page | 2 to 4 | `FEATURES.md`, "More than 50 exposures" | A person in operations with a long list; the filter by ecosystem narrows it | A button that reads on with `after` |
+| The dashboard's content policy allows `'unsafe-eval'` | 2 to 4 | Decision 20:54 designer: Playwright's `wait_for_function` failed without it | A security review | Leave it out, if no browser test has to evaluate conditions in the page |
+
+**Speed of plans**
+
+| Gap | Stage | Evidence | Who would notice | To close it |
+|---|---|---|---|---|
+| p99 of `/plans` over the goal of 200 ms at full volume on one CPU; no plan over 500 ms | 3, 4 | Builder's fleet: 276 ms, slowest 281 (041e436); 297 ms, slowest 333 (64bcb2c). Judge's stage 4 fleets: 193 ms ordinary, 231 ms hard (3f9cf90) | Nobody at the 1 s limit of the requirements; a slower machine has less room | See "Speed still to win" below |
+| The bound on the plan search: where it is reached, a slot may stay unused although a set exists | 3, 4 | Reached in 3 of 18 plans on made-up fleets whose 300 deployments all run different releases (slowest plan 1.0 s on a busy laptop, 0.8 s before), in none of 180 on each of three full-volume fleets. Measured in stage 3 (7dd967c), not again in stage 4 | A fleet with no two deployments alike and tightly linked packages. That was only tried on made-up data, so how near a real fleet comes is unknown | A search that shares work between deployments that are similar, not only equal |
+| The bound on the search also changed the choice on the builder's fleet | 3 | Other upgrades than e5f609c on 38 of 180 days; 1,086 instead of 1,478 shared upgrades on day 0, with equal slots. The tuning quarters score the same | Unknown: the loss on that fleet was not measured | Play the fleet as a quarter with both planners |
+
+**Quality of plans**
+
+| Gap | Stage | Evidence | Who would notice | To close it |
+|---|---|---|---|---|
+| 0.5 points, because every upgrade had to close an exposure | 2 | 60.3 against 60.8 for 0bad61f, seeds 9301 to 9316; lower on 13 of 16 | The score of stage 2 only. Stage 3 lifted the rule | Nothing: stage 2 is frozen |
+| Sets of more than 5 upgrades are not looked at | 4 | Up to 10 gave +0.26 ± 0.08 points over 97 pairs, nearly all of it from 3 of 12 seeds | Deployments that need 5 to 8 upgrades for one exploited advisory | A search outward from the package to fix, instead of by size |
+| When every team goes silent, or the only one, the planner cannot tell a silent scanner from a stop of all teams | 4 | Comment in `carried-out.ts` (737f8b1). It takes the upgrades for done for up to two weeks and asks for others first. `node checks/stage-4/calibration.ts stage-4`: with the scanner silent for 4 days all rows are within 15 points | Operations, if all teams really stop: the same upgrades are asked for late | Nothing in the API tells the two apart; a signal that the scanner is alive would |
+| A stop of only part of a team is seldom found | 4 | Comment on `SHOWN_THOUGH_STOPPED`: one upgrade shown speaks against a stop | A team of which some deployments stand still: its slots go on being used | Judge by deployment as well as by team |
+| Packages that few deployments run, and exposures open 14 days or more, were not looked at on their own | 3, 4 | 42% of the gap to the planner that knows the future was on such old exposures in stage 2; not tested since | The loss, by an unknown amount | One played comparison for each |
+| Rule 4 can force an upgrade that does not lower the day's weight | 1 | 33,600 against 1,260 on a made-up case; 14 of 31,268 upgrades on the tuning seeds | Hardly anyone | Nothing: dropped by decision, stage 1 is frozen |
+
+**Checks and code**
+
+| Gap | Stage | Evidence | Who would notice | To close it |
+|---|---|---|---|---|
+| 82 older planted faults were not planted again on the accepted commit | 3 | "Stage 3 verdict"; they were caught on earlier commits | Who relies on the probes after a change to stage 3 | Run `checks/stage-3/faults.py` on 041e436 |
+| `history.ts` holds `Timeline`, while "history" elsewhere means the lines of the journal; and `accept` must follow every `commit`, which only its caller `writes.ts` sees to | 4 | The builder's read of stage 3, items 4 and 7 | The next developer | Rename the file; let `Fleet` call `accept` itself |
+
+### Speed still to win
+
+Profile of the ten slowest plans on the builder's fleet, 3f9cf90, shares of the plan time:
+
+1. **Best sets, 41%:** `bestSets` in `candidates.ts`, about half of it in the search, `searchIn` in `groups.ts`. No cheap change to the search itself was found.
+2. **Prices of the coming days, 23%:** `slotPrices` in `schedule.ts`, mostly `sumExtra`.
+3. **What each day saves, 14%:** `bySameDays` with `savedByDay` in `candidates.ts`.
+
+- **The reserve: branch `planner-faster`.** Five small changes in four files, the same 360 of 360 plans on two full fleets. It saves 7% on the builder's fleet (10% on the first ten plans) and 0% on the stage 3 fleet (3%). Too little for a new check, so it is not in the candidate; the lead takes it only if the final commit misses the judge's bar of 200 ms on the ordinary fleet.
+- **Tried without a measurable gain:** a warm-up with plan history and accepted risks, and 32 or 64 MB for short-lived objects.
+- **Where more could be:** the same plan takes about 110 ms when repeated and up to about 200 ms the first time, so much of a slow plan is probably Node still compiling.
 
 ## How much loss is left to win: stage 4 (designer)
 
@@ -325,8 +355,7 @@ Candidate 041e436, one run per fleet, service in a container with one CPU. The b
 
 - **The memory peak is the import:** the old and the new state are both there until the document has proved whole. At 09393de the peak was 2.10 GiB, because the 139 MB document was also held as received pieces, as one body and as three texts for the journal. A lower heap limit (1024 MB) did not change the peak.
 - **Freezes of 1 to 6 s outside a container are the Mac's, not the service's.** They hit only new connections, which waited that long to connect while the queue of the listening port was far from full and kept connections went on being answered. `stress.ts` reconnects all 50 clients before each plan, about 10,000 connections a run. No container run had one. Measure in a container.
-
-- **Where a slow plan spends its time** (3f9cf90, the ten slowest plans): 41% in finding the best sets, 23% in the prices of the coming days, 14% in what each day saves. The same plan takes about 110 ms when repeated and up to about 200 ms the first time. Tried without a measurable gain: a warm-up with plan history and accepted risks, and a larger space for short-lived objects (32 and 64 MB). Five small changes in four planner files give the same 360 plans on two fleets and save 0 to 7%; they were left out.
+- **Where a slow plan spends its time:** see "Speed still to win" under "Open gaps".
 
 ## The bound on the search for sets (designer)
 
