@@ -236,7 +236,7 @@ Profile of the ten slowest plans on the builder's fleet, 3f9cf90, shares of the 
 2. **Prices of the coming days, 23%:** `slotPrices` in `schedule.ts`, mostly `sumExtra`.
 3. **What each day saves, 14%:** `bySameDays` with `savedByDay` in `candidates.ts`.
 
-- **The reserve: branch `planner-faster`.** Five small changes in four files, the same 360 of 360 plans on two full fleets. It saves 7% on the builder's fleet (10% on the first ten plans) and 0% on the stage 3 fleet (3%). Too little for a new check, so it is not in the candidate; the lead takes it only if the final commit misses the judge's bar of 200 ms on the ordinary fleet.
+- **The reserve: branch `planner-faster`.** Five small changes in four files, the same 360 of 360 plans on two full fleets. It saves 7% on the builder's fleet (10% on the first ten plans) and 0% on the stage 3 fleet (3%). Too little for a new check, so it is not in the candidate; the lead takes it only if the final commit misses the judge's bar on the ordinary fleet, 220 ms at p99.
 - **Tried without a measurable gain:** a warm-up with plan history and accepted risks, and 32 or 64 MB for short-lived objects.
 - **Where more could be:** the same plan takes about 110 ms when repeated and up to about 200 ms the first time, so much of a slow plan is probably Node still compiling.
 
