@@ -6,7 +6,7 @@
 Runs the copy directly with node; a fault named DOCKER runs in a container, for the hard-stop probes. A fault whose text is no longer in the source is
 reported as "stale" and counts as missed. Exit 1 unless every fault is caught.
 """
-import argparse, os, shutil, subprocess, sys, time, urllib.request
+import argparse, os, shutil, signal, subprocess, sys, time, urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 FAULTS = [  # name, file, old, new, probes that must notice
@@ -54,6 +54,7 @@ def main(FAULTS=FAULTS, command=None):
     """command(names) gives the probe command for the names of a fault, without address and options."""
     command = command or (lambda names: [[sys.executable, os.path.join(HERE, "probes.py"), "--only", names]])
     ap = argparse.ArgumentParser(); ap.add_argument("stage"); ap.add_argument("scratch"); ap.add_argument("--port", type=int, default=20202); ap.add_argument("--only"); ap.add_argument("--stage1"); ap.add_argument("--stage2"); ap.add_argument("--stage3")
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))      # so that a stopped run stops its service too
     a = ap.parse_args(); caught, missed = 0, []
     pick = [int(x) for x in a.only.split(",")] if a.only else range(len(FAULTS))
     stamp = f"{os.getpid()}"

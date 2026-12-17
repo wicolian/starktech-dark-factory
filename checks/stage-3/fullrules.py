@@ -18,7 +18,7 @@ class Model(model3.Model):
     def sync(self, day): pass          # the service says what is open; the fuzz checks that part
 
 
-def main():
+def main(Model=Model):
     p = argparse.ArgumentParser(); p.add_argument("base"); p.add_argument("file"); p.add_argument("--days"); p.add_argument("--until", type=int, default=14); a = p.parse_args()
     days = set(map(int, a.days.split(","))) if a.days else None; u = urlsplit(a.base); c = http.client.HTTPConnection(u.hostname, u.port, timeout=120); m = Model(); bad = 0
     def ask(w):
@@ -31,13 +31,16 @@ def main():
         if w["method"] == "GET": continue
         if b["day"] > a.until: break
         if w["path"] != "/plans":
-            ask(w); got = m.handle(w["method"], w["path"], {}, tok, w["headers"]["Idempotency-Key"], b)
+            ask(w)
+            if w["path"] == "/acceptances": continue      # stage 4: GET /exposures says which are accepted
+            got = m.handle(w["method"], w["path"], {}, tok, w["headers"]["Idempotency-Key"], b)
             if got[0] != w["expect"]: sys.exit(f"the model disagrees with the file: {got} {line[:300]}")
             continue
         m.open, after = {}, ""
         while True:
             page = ask({"method": "GET", "path": f"/exposures?limit=500{after}", "headers": w["headers"], "expect": 200})
-            for x in page["exposures"]: m.open[x["deployment_id"], x["advisory_id"]] = (x["opened_day"], x["fix_by"])
+            for x in page["exposures"]:
+                if x.get("accepted_until") is None: m.open[x["deployment_id"], x["advisory_id"]] = (x["opened_day"], x["fix_by"])
             if not page["has_more"]: break
             after = f"&after={x['deployment_id']}/{x['advisory_id']}"
         t = time.monotonic(); got = ask(w); took = time.monotonic() - t

@@ -146,6 +146,9 @@ def same_day():
     base(); ok(scan("d1", [L("1.0.0")], 2), 200, "x"); ok(amend("A", 4, ("2.0.0", None)), 200, "x"); ok(scan("d1", [L("3.0.0")], 4), 200, "x"); eq(opened(), {"d1/A": 4}, "x"); ok(scan("d1", [L("1.0.0")], 4), 200, "x"); ok(amend("A", 4, (None, None)), 200, "x"); eq(opened(), {"d1/A": 4}, "x"); tick(6)
     ok(amend("A", 6, ("2.0.0", None)), 200, "x"); ok(scan("d1", [L("3.0.0")], 4), 200, "late scan of day 4, after the amendment of day 4"); eq([opened(), opened(as_of=4), opened(as_of=2)], [{"d1/A": 4}, {"d1/A": 4}, {"d1/A": 2}], "moments: day, then order of acceptance")
     ok(scan("d1", [L("3.0.0")], 3), 200, "late scan of day 3, before the amendment of day 4 that covers it"); eq([opened(as_of=3), opened(as_of=4), opened()], [{}, {"d1/A": 4}, {"d1/A": 4}], "an exposure that opens by an amendment on day 4")
+    base(("d1", "1.0.0", 2), ("d2", "1.0.0", 2)); ok(scan("d2", [L("1.5.0")], 6), 200, "before the amendment"); ok(amend("A", 6, ("1.5.0", "2.0.0")), 200, "x"); ok(scan("d1", [L("1.5.0")], 6), 200, "after the amendment"); tick(8); eq(opened(), {"d1/A": 6, "d2/A": 2}, "a scan before and one after an amendment of the same day")
+    for d in ("d1", "d2"): ok(scan(d, [L("1.0.0")], 4), 200, "late, changes nothing")
+    eq([opened(), opened(as_of=6), opened(as_of=5)], [{"d1/A": 6, "d2/A": 2}] * 2 + [{"d1/A": 2, "d2/A": 2}], "the order within day 6 stays when a late scan comes before it")
 
 
 # -- late scans ----------------------------------------------------------------------------------

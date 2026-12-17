@@ -45,7 +45,7 @@ MOVED = {  # older faults whose line reads differently in stage 4: name -> (file
     "kept positions miss a release": ("planner-input.ts", "        requires: requires.map(({ package: required, range, from, until }) => ({", "        requires: " + KEPT("requires", "requires.map((r) => ({ ...r }))") + ".map(({ package: required, range, from, until }: any) => ({"),
     "has_more counts other ecosystems": ("views.ts", ECO + ONE, ONE + ECO),
     "kept releases miss a yank": ("planner-input.ts", "        yanked,\n        requires: requires.map", "        yanked: " + KEPT("`${name} ${version}`", "{ yanked }") + ".yanked,\n        requires: requires.map"),
-    "kept criticality misses a change": ("planner-input.ts", "      id,\n      criticality,\n      windows,", "      id,\n      criticality: " + KEPT("freezes", "criticality") + ",\n      windows,"),
+    "kept criticality misses a change": ("planner-input.ts", "      lastScanDay,\n      criticality,\n      windows,", "      lastScanDay,\n      criticality: " + KEPT("freezes", "criticality") + ",\n      windows,"),
     "has_more off by one": ("views.ts", ONE + PUSH, PUSH + ONE),
     "advisory published before its package is lost": ("packages.ts", "const pkg = this.#package(body);\n    const { releases } = pkg;", "const pkg = this.#package(body);\n    const { releases } = pkg;\n    if (releases.length === 0) pkg.advisories = [];"),
 }
@@ -61,6 +61,7 @@ NEW = [
     ("news of the scan's own day counted again", "state.ts", "this.#news[i].moment.day > day)", "this.#news[i].moment.day >= day)", "same_day,fuzz4"),
     ("a late scan misses later news of advisories", "exposures.ts", "[...scans.slice(place), ...news]", "[...scans.slice(place)]", "late_cases,fuzz4"),
     ("scans before news whatever their order", "exposures.ts", "  events.sort((a, b) => (isUpTo(a.moment, b.moment) ? -1 : 1));", "  events.sort((a, b) => a.moment.day - b.moment.day);", "fuzz4,same_day"),
+    ("news before scans whatever their order", "exposures.ts", "[...scans.slice(place), ...news];\n  events.sort((a, b) => (isUpTo(a.moment, b.moment) ? -1 : 1));", "[...news, ...scans.slice(place)];\n  events.sort((a, b) => a.moment.day - b.moment.day);", "same_day,fuzz4"),
     ("a late scan undoes later changes", "exposures.ts", "{ ...now, criticality, windows }", "now", "fuzz4"),
     ("a late scan starts from the day before", "exposures.ts", "afterScan(standing.at(day), scan)", "afterScan(standing.at(day - 1), scan)", "same_day,fuzz4"),
     ("every scan of a new version opens again", "exposures.ts", "open.get(advisory) ?? { advisory", "{ advisory", "late_cases,fuzz4"),
@@ -80,7 +81,7 @@ NEW = [
     ("accepted from the next day", "acceptances.ts", "steps[i].from > day)", "steps[i].from >= day)", "accept_cases,fuzz4"),
     ("the last acceptance counts, not the longest", "acceptances.ts", "else if (step.until > steps.at(-1)!.until) steps.push(step);", "else steps.push(step);", "accept_cases,fuzz4"),
     ("an accepted exposure weighs as before", "views.ts", "      if (acceptances.acceptedUntil(deployment.id, advisory.id, day) !== null) continue;\n", "", "accept_cases,fuzz4"),
-    ("an accepted exposure is overdue", "views.ts", "overdue: acceptedUntil === null && day > fixBy,", "overdue: day > fixBy,", "accept_cases,fuzz4"),
+    ("an accepted exposure is overdue", "views.ts", "overdue: acceptedUntil === null && day > fixBy,", "overdue: day > fixBy,", "accept_cases,fuzz4,ui:accepted"),
     ("a team accepts for another team", "state.ts", "this.#acceptances.prepare(this.deployment(body.deployment_id, teamId), body)", "this.#acceptances.prepare(this.deployment(body.deployment_id, null), body)", "new_bodies,fuzz4"),
     ("stage 3 answers repeated with amended_day", "replay.ts", "new Set(['amended_day', 'withdrawn_day', 'accepted_until'])", "new Set(['withdrawn_day', 'accepted_until'])", "stage3_answers"),
 ]

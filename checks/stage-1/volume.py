@@ -92,6 +92,8 @@ def load(a):
         x = c.getresponse(); b = x.read(); t = time.monotonic() - t
         parts = r["path"].split("?")[0].split("/")
         if "as_of=" in r["path"]: parts[-1] += " as_of"
+        if "known=" in r["path"]: parts[-1] += " known"
+        if parts[-1] == "scans" and r["body"]["day"] < 10 ** 6: parts[-1] += " late"
         if len(parts) > 2 and not parts[1].startswith("_"): parts[2] = "* as_of" if "as_of=" in r["path"] else "*"
         with lock:
             times[r["method"] + " " + "/".join(parts)].append(t)
@@ -109,16 +111,17 @@ def load(a):
         gate.wait()
         while time.monotonic() < end:
             x, i = r.random(), next(n); past = f"as_of={r.randint(0, day)}" if a.past and r.random() < .5 else ""      # stage 3
+            if a.known and r.random() < .6: d = r.randint(0, day); past = f"as_of={d}&known={r.randint(d, day)}"      # stage 4
             if w == 0:   # one writer moves the day, so its plans are never stale; the others write far enough ahead
                 with plan_lock: plan_day[0] += 1; d = plan_day[0]
                 ask(c, req("POST", "/plans", OPS, {"day": 10 ** 6, "slots": 1000}, f"pl{d}", 201 if d == day + 1 else 409))
             elif x < .35:
-                d = r.choice(deps); ask(c, req("POST", f"/deployments/{d['deployment_id']}/scans", SCAN, {"day": 10 ** 6, "packages": d["packages"]}, f"v{i}"))
+                d = r.choice(deps); ask(c, req("POST", f"/deployments/{d['deployment_id']}/scans", SCAN, {"day": 10 ** 6 - (r.randint(1, 14) if a.known and r.random() < .5 else 0), "packages": d["packages"]}, f"v{i}"))
             elif x < .40: ask(c, req("POST", f"/deployments/dep-{r.randrange(DEPS)}/changes", OPS, {"day": 10 ** 6, "criticality": r.randint(1, 5)}, f"v{i}"))
             elif x < .55: ask(c, req("GET", "/summary?" + past, OPS))
             elif x < .70: ask(c, req("GET", f"/exposures?limit=500&after=dep-{r.randrange(DEPS)}/a&{past}", OPS))
             elif x < .85: ask(c, req("GET", "/exposures?limit=500&" + past, f"team-token-{r.randrange(TEAMS)}"))
-            else: ask(c, req("GET", f"/deployments/dep-{r.randrange(DEPS)}?{past}", OPS))
+            else: ask(c, req("GET", f"/deployments/dep-{r.randrange(DEPS)}?{past.split('&')[0]}", OPS))
 
     ts = [threading.Thread(target=worker, args=(w,)) for w in range(50)]
     for t in ts: t.start()
@@ -141,7 +144,7 @@ def load(a):
 def main():
     p = argparse.ArgumentParser(); s = p.add_subparsers(dest="cmd", required=True)
     g = s.add_parser("gen"); g.add_argument("dir"); g.add_argument("--days", type=int, default=180); g.add_argument("--scans", type=int, default=60)
-    l = s.add_parser("load"); l.add_argument("base"); l.add_argument("--seconds", type=float, default=20); l.add_argument("--p99-max", type=float, default=.2); l.add_argument("--past", action="store_true")
+    l = s.add_parser("load"); l.add_argument("base"); l.add_argument("--seconds", type=float, default=20); l.add_argument("--p99-max", type=float, default=.2); l.add_argument("--past", action="store_true"); l.add_argument("--known", action="store_true")
     a = p.parse_args()
     sys.exit(gen(a) if a.cmd == "gen" else load(a))
 
