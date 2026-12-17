@@ -58,6 +58,7 @@ Each line: time, seat, decision, reason, commit.
 
 Stage 2:
 
+- 20:43 lead: optimizer reported that a wildcard search printed three lines of a stage 3 test file during stage 2. They say what the participant guide already says about that stage, were not used and were not passed on. Stage 2 files are named exactly in searches from now on.
 - 20:35 lead: an unknown or foreign `deployment_id` in POST /freezes is a state check like `team_id` in POST /tokens: after 422, the repeated key and stale_time. `from` before `day` and `until` before `from` are 422 (value out of range).
 - 20:35 lead: a scan that only rewrites the text of the same version keeps the exposure and updates its `version` text (R31).
 - 20:35 lead: an empty `ecosystem` query value is 422, only the four names are allowed.
