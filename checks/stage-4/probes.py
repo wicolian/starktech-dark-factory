@@ -293,6 +293,18 @@ def accept_list():
     for day in range(2, 11): step("POST", "/plans", OPS, {"day": day, "slots": (1, 2, 3, 9)[day % 4]})
 
 
+@probe("section 3, Days: a day is any integer from 0: plans on very large days, with earlier plans shown, failed and unanswered")
+def large_days():
+    for top in (10 ** 6, 10 ** 9, 2 ** 32 + 5, 2 ** 53 - 1000):
+        base(("d1", "1.0.0", 0), ("d2", "1.0.0", 0), ("d10", "1.0.0", 0)); took = []
+        def go(day):
+            t = time.monotonic(); got = plan(day, 3); took.append(time.monotonic() - t); return sorted(u["deployment_id"] for u in ok(got, 201, f"section 3: POST /plans on day {day}")["plan"]["upgrades"])
+        go(0); ok(scan("d1", [L("2.0.0")], 1), 200, "setup"); go(1)                       # one upgrade shown, two without an answer
+        eq([d for d in go(top) if d != "d1"], ["d10", "d2"], f"Plans, rule 4: day {top}, the two still due"); ok(scan("d2", [L("2.0.0")], top), 200, f"section 3: a scan on day {top}"); ok(scan("d10", [L("1.0.0")], top - 14), 200, f"Late scans: day {top - 14}, highest {top}")
+        eq("d10" in go(top + 1), True, f"Plans, rule 4: day {top + 1}, the one still due"); eq(summary()["day"], top + 1, "section 3")
+        if max(took) >= 1: raise Fail(f"section 2, per-request timeout 1 s: days around {top}: plans took {[round(t, 2) for t in took]} s")
+
+
 @probe("Upgrades that fail: without a scan nothing changed, and a later plan has to ask again")
 def failed_upgrades():
     base(("d1", "1.0.0", 1), ("d2", "1.0.0", 1)); got = []
