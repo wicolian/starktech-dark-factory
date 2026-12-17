@@ -311,6 +311,21 @@ Candidate 041e436, one run per fleet, service in a container with one CPU. The b
   - Builder's fleet: other upgrades on days 0 to 32 and on 5 later days, another order on 2 more. Every plan uses as many slots as before, but the shared slots of the first weeks carry fewer upgrades: 1,086 instead of 1,478 on day 0. What that costs in loss was not measured.
 - Import takes 3.9 to 5.4 s (limit 10 s), memory stays at 1.27 GiB or less (container 3 GiB).
 
+## Stage 4 at full volume on one CPU (builder)
+
+64bcb2c, `stress.ts --scans 300` (10% late scans, a quarter of the advisories amended, reads with `known`), one run, container with one CPU.
+
+| | Result | Bar |
+|---|---|---|
+| Reads p99, also with `known` | 120 to 165 ms | 200 ms |
+| Slowest answer except the import | 409 ms (the export) | 1 s |
+| Plans p99, slowest | 297, 333 ms | no plan over 500 ms, goal p99 200 ms |
+| Import | 6.9 s | 10 s |
+| Memory peak, cached files included | 1.86 GiB | 2 GiB |
+
+- **The memory peak is the import:** the old and the new state are both there until the document has proved whole. At 09393de the peak was 2.10 GiB, because the 139 MB document was also held as received pieces, as one body and as three texts for the journal. A lower heap limit (1024 MB) did not change the peak.
+- **Freezes of 1 to 6 s outside a container are the Mac's, not the service's.** They hit only new connections, which waited that long to connect while the queue of the listening port was far from full and kept connections went on being answered. `stress.ts` reconnects all 50 clients before each plan, about 10,000 connections a run. No container run had one. Measure in a container.
+
 ## The bound on the search for sets (designer)
 
 Every search of a plan counts down steps: each state it looks at costs as many as the running packages have releases
