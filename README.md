@@ -2,7 +2,7 @@
 
 ![Ratchet Factory](docs/cover.png)
 
-**Team:** StarkTech. **Track:** Exposure. **Slides:** `Ratchet-Factory.pdf`.
+**Team:** StarkTech. **Track:** Exposure. **Video:** https://youtu.be/XFH1Q_tppg8. **Slides:** `Ratchet-Factory.pdf`.
 
 ## For judges: where to find each criterion
 
