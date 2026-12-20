@@ -1,0 +1,15 @@
+{
+  "workspace": "[REDACTED]",
+  "sessions": 5,
+  "models": {
+    "claude-opus-5-5": {
+      "input": 6850,
+      "cache_write": 9318553,
+      "cache_read": 607421792,
+      "output": 2794190,
+      "first": "2026-12-17T14:19:46.919Z",
+      "last": "2026-12-17T19:26:32.711Z",
+      "sessions": 5
+    }
+  }
+}
