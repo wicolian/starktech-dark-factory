@@ -1,5 +1,7 @@
 # Ratchet Factory: five coding seats that ship the Exposure service with no person in the loop
 
+![Ratchet Factory](docs/cover.png)
+
 **Team:** StarkTech. **Track:** Exposure. **Slides:** `Ratchet-Factory.pdf`.
 
 ## For judges: where to find each criterion
